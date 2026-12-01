@@ -133,9 +133,9 @@ fun PosSellableUnitCard(
                             if (manageStockEnabled) {
                                 Text(
                                     text = "Tồn: ${sellableItem.formattedStockText}",
-                                    fontSize = 12.sp,
+                                    fontSize = 11.sp,
                                     color = if (product.stockBaseQty <= product.minStockAlert) AfadaRedDebt else Color.Gray,
-                                    fontWeight = FontWeight.Medium
+                                    fontWeight = FontWeight.Normal
                                 )
                             }
                         }
@@ -218,8 +218,8 @@ fun PosSellableUnitCard(
                 Text(
                     text = unit.unitName,
                     color = AfadaBluePrimary,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
+                    fontSize = 11.sp,
                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                 )
             }

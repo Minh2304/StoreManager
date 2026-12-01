@@ -12,23 +12,32 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.storemanager.afada.data.local.AttendanceRecordEntity
 import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
+import com.storemanager.afada.data.local.EmployeeEntity
 import com.storemanager.afada.data.local.OrderWithItems
 import com.storemanager.afada.data.local.ProductEntity
 import com.storemanager.afada.data.local.ProductUnitEntity
 import com.storemanager.afada.data.local.ProductWithUnits
 import com.storemanager.afada.data.local.StoreDatabaseEntity
+import com.storemanager.afada.data.local.StoreShareInviteEntity
 import com.storemanager.afada.data.repository.CartItem
 import com.storemanager.afada.data.repository.CreateStoreOutcome
+import com.storemanager.afada.data.repository.JoinStoreOutcome
+import com.storemanager.afada.data.repository.ShareActionOutcome
 import com.storemanager.afada.data.repository.SheetSyncOutcome
 import com.storemanager.afada.data.repository.StoreRepository
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.stateIn
@@ -59,7 +68,8 @@ data class AppNotificationItem(
     val title: String,
     val message: String,
     val timeText: String,
-    val isUpdateNotification: Boolean = false
+    val isUpdateNotification: Boolean = false,
+    val shareInviteId: String? = null
 )
 
 data class AppUpdateUiState(
@@ -210,6 +220,33 @@ class StoreViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val employees: StateFlow<List<EmployeeEntity>> = _activeDbId
+        .flatMapLatest { dbId ->
+            if (dbId.isBlank()) flowOf(emptyList())
+            else repository.observeEmployees(dbId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val attendanceRecords: StateFlow<List<AttendanceRecordEntity>> = _activeDbId
+        .flatMapLatest { dbId ->
+            if (dbId.isBlank()) flowOf(emptyList())
+            else repository.observeAttendanceRecords(dbId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val incomingShareInvites: StateFlow<List<StoreShareInviteEntity>> = _activeEmail
+        .flatMapLatest { email ->
+            if (email.isBlank()) flowOf(emptyList())
+            else repository.observePendingShareInvites(email)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val currentDatabase: StateFlow<StoreDatabaseEntity?> = combine(userDatabases, _activeDbId) { list, dbId ->
+        list.firstOrNull { it.dbId == dbId }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    private var autoSyncJob: Job? = null
+
     private val _posState = MutableStateFlow(PosUiState())
     val posState: StateFlow<PosUiState> = _posState.asStateFlow()
 
@@ -260,6 +297,29 @@ class StoreViewModel(
         if (savedEmail.isNotBlank()) {
             viewModelScope.launch {
                 repository.refreshDatabasesFromCloud(savedEmail)
+                repository.refreshIncomingShareInvites(savedEmail)
+            }
+        }
+        viewModelScope.launch {
+            incomingShareInvites.collect { pendingInvites ->
+                val inviteNotifs = pendingInvites.map { inv ->
+                    val perms = buildList {
+                        if (inv.canSell) add("Bán hàng")
+                        if (inv.canSettings) add("Cài đặt")
+                        if (inv.canDatabase) add("Database")
+                    }.joinToString(", ")
+                    AppNotificationItem(
+                        id = "SHARE_${inv.shareId}",
+                        title = "Lời mời: ${inv.dbName}",
+                        message = "${inv.ownerEmail.ifBlank { "Chủ quán" }} chia sẻ ($perms)",
+                        timeText = "Mời tham gia",
+                        shareInviteId = inv.shareId
+                    )
+                }
+                _notifications.update { current ->
+                    val nonShare = current.filterNot { it.shareInviteId != null }
+                    inviteNotifs + nonShare
+                }
             }
         }
         checkForGitReleaseUpdate(silent = true)
@@ -337,6 +397,30 @@ class StoreViewModel(
     }
 
     /**
+     * Dọn dẹp các file APK tải về từ những lần cập nhật trước để tránh phình bộ nhớ máy
+     */
+    fun cleanupOldUpdateApks(context: Context) {
+        viewModelScope.launch(Dispatchers.IO) {
+            deleteOldUpdateApkFiles(context)
+        }
+    }
+
+    private fun deleteOldUpdateApkFiles(context: Context) {
+        try {
+            val downloadDir = context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS) ?: return
+            downloadDir.listFiles { file ->
+                file.isFile && file.name.startsWith("AFaDa-StoreManager") && file.name.endsWith(".apk")
+            }?.forEach { file ->
+                try {
+                    file.delete()
+                } catch (_: Exception) {
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    /**
      * Tự động tải file APK từ nhánh release về điện thoại và mở trình cài đặt tự động của Android
      */
     fun startAutoUpdateApk(context: Context) {
@@ -344,6 +428,7 @@ class StoreViewModel(
         _updateState.update { it.copy(isDownloadingApk = true, checkMessage = "Đang tải bản cập nhật...") }
 
         try {
+            deleteOldUpdateApkFiles(context)
             val fileName = "AFaDa-StoreManager-${System.currentTimeMillis()}.apk"
             val outFile = java.io.File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
 
@@ -476,6 +561,7 @@ class StoreViewModel(
                     )
                 }
                 repository.refreshDatabasesFromCloud(cleanEmail)
+                repository.refreshIncomingShareInvites(cleanEmail)
                 onSuccess()
             }.onFailure { err ->
                 _authState.update {
@@ -507,6 +593,10 @@ class StoreViewModel(
                         message = null,
                         isError = false
                     )
+                }
+                viewModelScope.launch {
+                    repository.refreshDatabasesFromCloud(cleanEmail)
+                    repository.refreshIncomingShareInvites(cleanEmail)
                 }
                 onSuccess()
             }.onFailure { err ->
@@ -902,7 +992,45 @@ class StoreViewModel(
                     lastCreatedOrder = createdOrder
                 )
             }
-            triggerAutoSheetSync()
+            syncCreatedOrderIncremental(dbId, createdOrder)
+        }
+    }
+
+    private fun syncCreatedOrderIncremental(dbId: String, createdOrder: OrderWithItems) {
+        viewModelScope.launch {
+            _syncState.update { it.copy(isSyncing = true, isError = false) }
+            when (val outcome = repository.syncNewOrderIncremental(dbId, createdOrder)) {
+                is SheetSyncOutcome.Success -> {
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = outcome.message,
+                            isError = false,
+                            lastSyncTime = repository.getLastSyncTime()
+                        )
+                    }
+                }
+                is SheetSyncOutcome.NeedsConsent -> {
+                    pendingRetryAction = { syncCreatedOrderIncremental(dbId, createdOrder) }
+                    _pendingGoogleConsentIntent.value = outcome.intent
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = "Đang chờ cấp quyền Google Sheet...",
+                            isError = false
+                        )
+                    }
+                }
+                is SheetSyncOutcome.Failure -> {
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = outcome.message,
+                            isError = true
+                        )
+                    }
+                }
+            }
         }
     }
 
@@ -979,8 +1107,197 @@ class StoreViewModel(
         }
     }
 
+    // --- 4B. EMPLOYEES & ATTENDANCE (NHÂN VIÊN & CHẤM CÔNG) ---
+    fun saveEmployee(employee: EmployeeEntity) {
+        val dbId = _activeDbId.value
+        if (dbId.isBlank() || employee.name.isBlank()) return
+        viewModelScope.launch {
+            val resolvedId = employee.employeeId.ifBlank {
+                "NV_${java.util.UUID.randomUUID().toString().take(6).uppercase()}"
+            }
+            repository.saveEmployee(dbId, employee.copy(employeeId = resolvedId, dbId = dbId))
+            triggerAutoSheetSync()
+        }
+    }
+
+    fun deleteEmployee(employeeId: String) {
+        if (employeeId.isBlank()) return
+        viewModelScope.launch {
+            repository.deleteEmployee(employeeId)
+            triggerAutoSheetSync()
+        }
+    }
+
+    fun markEmployeeAttendance(
+        employee: EmployeeEntity,
+        dateKey: String,
+        workUnits: Double,
+        checkInTime: String = "",
+        checkOutTime: String = "",
+        overtimeHours: Double = 0.0,
+        note: String = ""
+    ) {
+        val dbId = _activeDbId.value
+        if (dbId.isBlank()) return
+        viewModelScope.launch {
+            val now = System.currentTimeMillis()
+            val defaultTime = if (workUnits > 0.0 && checkInTime.isBlank()) {
+                SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(now))
+            } else {
+                checkInTime
+            }
+            repository.saveAttendanceRecord(
+                AttendanceRecordEntity(
+                    recordId = "${dbId}_${employee.employeeId}_$dateKey",
+                    dbId = dbId,
+                    employeeId = employee.employeeId,
+                    employeeName = employee.name,
+                    dateKey = dateKey,
+                    checkInTime = defaultTime,
+                    checkOutTime = checkOutTime,
+                    workUnits = workUnits,
+                    overtimeHours = overtimeHours,
+                    note = note.trim(),
+                    updatedAt = now
+                )
+            )
+            triggerAutoSheetSync()
+        }
+    }
+
+    // --- 4C. STORE SHARING (CHIA SẺ QUYỀN TRUY CẬP CỬA HÀNG) ---
+    fun refreshIncomingInvites() {
+        val email = _authState.value.loggedInEmail
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            repository.refreshDatabasesFromCloud(email)
+            repository.refreshIncomingShareInvites(email)
+        }
+    }
+
+    fun shareStoreByGmail(
+        db: StoreDatabaseEntity,
+        targetEmail: String,
+        canSell: Boolean,
+        canSettings: Boolean,
+        canDatabase: Boolean,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            when (val res = repository.shareStoreByGmail(db, targetEmail, canSell, canSettings, canDatabase)) {
+                is ShareActionOutcome.NeedsConsent -> {
+                    pendingRetryAction = {
+                        shareStoreByGmail(db, targetEmail, canSell, canSettings, canDatabase, onSuccess, onError)
+                    }
+                    _pendingGoogleConsentIntent.value = res.intent
+                }
+                is ShareActionOutcome.Success -> onSuccess(res.message)
+                is ShareActionOutcome.Failure -> onError(res.message)
+            }
+        }
+    }
+
+    fun createShareCode(
+        db: StoreDatabaseEntity,
+        canSell: Boolean,
+        canSettings: Boolean,
+        canDatabase: Boolean,
+        onSuccess: (String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        viewModelScope.launch {
+            when (val res = repository.createOneHourShareCode(db, canSell, canSettings, canDatabase)) {
+                is ShareActionOutcome.NeedsConsent -> {
+                    pendingRetryAction = {
+                        createShareCode(db, canSell, canSettings, canDatabase, onSuccess, onError)
+                    }
+                    _pendingGoogleConsentIntent.value = res.intent
+                }
+                is ShareActionOutcome.Success -> onSuccess(res.shareCode)
+                is ShareActionOutcome.Failure -> onError(res.message)
+            }
+        }
+    }
+
+    fun joinStoreByCode(
+        rawCode: String,
+        onSuccess: (StoreDatabaseEntity, String) -> Unit,
+        onError: (String) -> Unit
+    ) {
+        val email = _authState.value.loggedInEmail
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            _authState.update { it.copy(isLoading = true) }
+            when (val res = repository.joinStoreByShareCode(email, rawCode)) {
+                is JoinStoreOutcome.NeedsConsent -> {
+                    pendingRetryAction = { joinStoreByCode(rawCode, onSuccess, onError) }
+                    _pendingGoogleConsentIntent.value = res.intent
+                    _authState.update { it.copy(isLoading = false) }
+                }
+                is JoinStoreOutcome.Success -> {
+                    _authState.update { it.copy(isLoading = false, message = res.message, isError = false) }
+                    onSuccess(res.db, res.message)
+                }
+                is JoinStoreOutcome.Failure -> {
+                    _authState.update { it.copy(isLoading = false, message = res.message, isError = true) }
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun acceptShareInvite(
+        invite: StoreShareInviteEntity,
+        onSuccess: (StoreDatabaseEntity) -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
+        val email = _authState.value.loggedInEmail
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            _authState.update { it.copy(isLoading = true) }
+            when (val res = repository.acceptShareInvite(email, invite)) {
+                is JoinStoreOutcome.NeedsConsent -> {
+                    pendingRetryAction = { acceptShareInvite(invite, onSuccess, onError) }
+                    _pendingGoogleConsentIntent.value = res.intent
+                    _authState.update { it.copy(isLoading = false) }
+                }
+                is JoinStoreOutcome.Success -> {
+                    _authState.update { it.copy(isLoading = false, message = res.message, isError = false) }
+                    onSuccess(res.db)
+                }
+                is JoinStoreOutcome.Failure -> {
+                    _authState.update { it.copy(isLoading = false, message = res.message, isError = true) }
+                    onError(res.message)
+                }
+            }
+        }
+    }
+
+    fun acceptShareInviteById(shareId: String) {
+        val invite = incomingShareInvites.value.firstOrNull { it.shareId == shareId } ?: return
+        acceptShareInvite(
+            invite = invite,
+            onSuccess = { joinedDb ->
+                selectDatabase(joinedDb) {}
+            }
+        )
+    }
+
+    fun declineShareInvite(invite: StoreShareInviteEntity) {
+        val email = _authState.value.loggedInEmail
+        if (email.isBlank()) return
+        viewModelScope.launch {
+            repository.declineShareInvite(email, invite)
+        }
+    }
+
     private fun triggerAutoSheetSync() {
-        syncPushToGoogleSheets(silent = true)
+        autoSyncJob?.cancel()
+        autoSyncJob = viewModelScope.launch {
+            delay(800L)
+            syncPushToGoogleSheets(silent = true)
+        }
     }
 
     // --- 5. GOOGLE SHEETS SYNC ACTIONS ---

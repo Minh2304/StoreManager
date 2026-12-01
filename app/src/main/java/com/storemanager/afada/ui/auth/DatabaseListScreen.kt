@@ -31,9 +31,11 @@ import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Logout
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Store
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.VpnKey
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -49,6 +51,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -66,6 +69,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.storemanager.afada.data.local.StoreDatabaseEntity
+import com.storemanager.afada.data.local.StoreShareInviteEntity
 import com.storemanager.afada.ui.StoreViewModel
 import com.storemanager.afada.ui.theme.AfadaBluePrimary
 import com.storemanager.afada.ui.theme.AfadaGreenSuccess
@@ -86,10 +90,20 @@ fun DatabaseListScreen(
 ) {
     val authState by viewModel.authState.collectAsState()
     val databases by viewModel.userDatabases.collectAsState()
+    val incomingInvites by viewModel.incomingShareInvites.collectAsState()
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newDbName by remember { mutableStateOf("") }
     var createErrorMsg by remember { mutableStateOf<String?>(null) }
+
+    var sharingDb by remember { mutableStateOf<StoreDatabaseEntity?>(null) }
+    var showJoinByCodeDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(authState.loggedInEmail) {
+        if (authState.loggedInEmail.isNotBlank()) {
+            viewModel.refreshIncomingInvites()
+        }
+    }
 
     // ID của cửa hàng đang trượt nút Xóa từ bên phải sang (khi người dùng nhấn giữ)
     var revealedDeleteDbId by remember { mutableStateOf<String?>(null) }
@@ -124,10 +138,10 @@ fun DatabaseListScreen(
                     )
                     Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = "${authState.loggedInEmail} • Nhấn giữ để hiện nút xóa",
-                        color = Color.White.copy(alpha = 0.9f),
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Medium
+                        text = authState.loggedInEmail,
+                        color = Color.White.copy(alpha = 0.85f),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal
                     )
                 }
             }
@@ -140,6 +154,31 @@ fun DatabaseListScreen(
                 contentPadding = PaddingValues(18.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
+                if (incomingInvites.isNotEmpty()) {
+                    item {
+                        Text(
+                            text = "Lời mời tham gia cửa hàng (${incomingInvites.size})",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AfadaBluePrimary
+                        )
+                    }
+                    items(incomingInvites, key = { "INV_${it.shareId}" }) { invite ->
+                        IncomingShareInviteCard(
+                            invite = invite,
+                            onAccept = {
+                                viewModel.acceptShareInvite(
+                                    invite = invite,
+                                    onSuccess = { joinedDb ->
+                                        viewModel.selectDatabase(joinedDb, onDatabaseSelected)
+                                    }
+                                )
+                            },
+                            onDecline = { viewModel.declineShareInvite(invite) }
+                        )
+                    }
+                }
+
                 if (databases.isEmpty()) {
                     item {
                         Card(
@@ -179,7 +218,8 @@ fun DatabaseListScreen(
                                 Spacer(modifier = Modifier.height(6.dp))
                                 Text(
                                     text = "Nhấn nút \"Thêm cửa hàng\" bên dưới để tự động tạo Google Sheet mới trên Gmail.",
-                                    fontSize = 15.sp,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.Normal,
                                     color = Color.Gray,
                                     textAlign = TextAlign.Center
                                 )
@@ -204,6 +244,10 @@ fun DatabaseListScreen(
                             onLongClick = {
                                 revealedDeleteDbId = if (isDeleteRevealed) null else db.dbId
                             },
+                            onShareClick = {
+                                revealedDeleteDbId = null
+                                sharingDb = db
+                            },
                             onDeleteButtonClick = {
                                 revealedDeleteDbId = null
                                 deletingDb = db
@@ -213,7 +257,7 @@ fun DatabaseListScreen(
                 }
             }
 
-            // 3. Khu vực nút hành động cố định bên dưới: [ + Thêm cửa hàng ] và [ Đăng xuất ]
+            // 3. Khu vực nút hành động cố định bên dưới: [ + Thêm cửa hàng ], [ Tham gia bằng mã Code ] và [ Đăng xuất ]
             Surface(
                 color = Color.White,
                 shadowElevation = 8.dp,
@@ -222,7 +266,7 @@ fun DatabaseListScreen(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 18.dp, vertical = 16.dp),
+                        .padding(horizontal = 18.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
@@ -234,37 +278,64 @@ fun DatabaseListScreen(
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(54.dp)
+                            .height(52.dp)
                     ) {
-                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(24.dp))
+                        Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(22.dp))
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Thêm cửa hàng",
-                            fontSize = 18.sp,
+                            fontSize = 17.sp,
                             fontWeight = FontWeight.ExtraBold
                         )
                     }
 
-                    OutlinedButton(
-                        onClick = { showLogoutConfirmDialog = true },
-                        shape = RoundedCornerShape(14.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(50.dp)
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Logout,
-                            contentDescription = null,
-                            tint = AfadaRedDebt,
-                            modifier = Modifier.size(20.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Đăng xuất",
-                            fontSize = 17.sp,
-                            fontWeight = FontWeight.ExtraBold,
-                            color = AfadaRedDebt
-                        )
+                        OutlinedButton(
+                            onClick = { showJoinByCodeDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.VpnKey,
+                                contentDescription = null,
+                                tint = AfadaBluePrimary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Nhập mã Code",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AfadaBluePrimary
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = { showLogoutConfirmDialog = true },
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .height(46.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Logout,
+                                contentDescription = null,
+                                tint = AfadaRedDebt,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Đăng xuất",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = AfadaRedDebt
+                            )
+                        }
                     }
                 }
             }
@@ -352,9 +423,10 @@ fun DatabaseListScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Hệ thống sẽ tự động tạo file Google Sheet tại My Drive → Store Manager → <Tên cửa hàng> trên Gmail (${authState.loggedInEmail}) và gắn sẵn link vào mục Database:",
-                        fontSize = 14.sp,
-                        color = Color.DarkGray
+                        text = "Tự động tạo Sheet tại My Drive → Store Manager",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal,
+                        color = Color.Gray
                     )
                     OutlinedTextField(
                         value = newDbName,
@@ -442,6 +514,25 @@ fun DatabaseListScreen(
             onDismiss = {
                 deletingDb = null
             }
+        )
+    }
+
+    sharingDb?.let { targetDb ->
+        ShareStoreDialog(
+            db = targetDb,
+            viewModel = viewModel,
+            onDismiss = { sharingDb = null }
+        )
+    }
+
+    if (showJoinByCodeDialog) {
+        JoinStoreByCodeDialog(
+            viewModel = viewModel,
+            onJoined = { joinedDb ->
+                showJoinByCodeDialog = false
+                viewModel.selectDatabase(joinedDb, onDatabaseSelected)
+            },
+            onDismiss = { showJoinByCodeDialog = false }
         )
     }
 }
@@ -548,8 +639,17 @@ private fun DatabaseCardItem(
     isDeleteRevealed: Boolean,
     onClick: () -> Unit,
     onLongClick: () -> Unit,
+    onShareClick: () -> Unit,
     onDeleteButtonClick: () -> Unit
 ) {
+    val permissionsSummary = remember(db.canSell, db.canSettings, db.canDatabase) {
+        buildList {
+            if (db.canSell) add("Bán hàng")
+            if (db.canSettings) add("Cài đặt")
+            if (db.canDatabase) add("Database")
+        }.joinToString(" • ").ifBlank { "Chỉ xem" }
+    }
+
     Card(
         modifier = Modifier
             .fillMaxWidth()
@@ -607,58 +707,154 @@ private fun DatabaseCardItem(
                             )
                             Spacer(modifier = Modifier.width(4.dp))
                             Text(
-                                text = "Google Sheet: ${db.dbName}",
-                                fontSize = 13.sp,
-                                color = Color.DarkGray,
-                                fontWeight = FontWeight.Medium
+                                text = if (db.spreadsheetId.isNotBlank()) "Google Sheet" else "Lưu trên máy",
+                                fontSize = 12.sp,
+                                color = Color.Gray,
+                                fontWeight = FontWeight.Normal
+                            )
+                        }
+                        if (!db.isOwner) {
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = "Chia sẻ bởi ${db.sharedByEmail.ifBlank { "chủ cửa hàng" }} ($permissionsSummary)",
+                                fontSize = 11.sp,
+                                color = AfadaBluePrimary,
+                                fontWeight = FontWeight.Normal
                             )
                         }
                     }
                 }
 
-                // Vị trí bên phải: Nút mũi tên (Và nút Xóa trượt từ bên phải sang đè lên khi nhấn giữ)
-                Box(contentAlignment = Alignment.CenterEnd) {
-                    Box(
-                        modifier = Modifier
-                            .size(42.dp)
-                            .clip(CircleShape)
-                            .background(AfadaOrangeAccent),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.ArrowForward,
-                            contentDescription = "Mở",
-                            tint = Color.White
-                        )
-                    }
-
-                    androidx.compose.animation.AnimatedVisibility(
-                        visible = isDeleteRevealed,
-                        enter = slideInHorizontally(initialOffsetX = { fullWidth -> fullWidth }) + fadeIn(),
-                        exit = slideOutHorizontally(targetOffsetX = { fullWidth -> fullWidth }) + fadeOut()
-                    ) {
-                        Button(
-                            onClick = onDeleteButtonClick,
-                            colors = ButtonDefaults.buttonColors(containerColor = AfadaRedDebt),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            modifier = Modifier.height(44.dp)
+                // Vị trí bên phải: Nút Chia sẻ (chỉ chủ sở hữu & có Sheet) + Nút mũi tên (Và nút Xóa trượt từ bên phải sang đè lên khi nhấn giữ)
+                Row(verticalAlignment = Alignment.CenterVertically) {
+                    if (db.isOwner && db.spreadsheetId.isNotBlank() && !isDeleteRevealed) {
+                        IconButton(
+                            onClick = onShareClick,
+                            modifier = Modifier.size(38.dp)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Xóa",
-                                tint = Color.White,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Xóa",
-                                color = Color.White,
-                                fontSize = 15.sp,
-                                fontWeight = FontWeight.ExtraBold
+                                imageVector = Icons.Default.Share,
+                                contentDescription = "Chia sẻ quyền cửa hàng",
+                                tint = AfadaBluePrimary,
+                                modifier = Modifier.size(20.dp)
                             )
                         }
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
+
+                    Box(contentAlignment = Alignment.CenterEnd) {
+                        Box(
+                            modifier = Modifier
+                                .size(42.dp)
+                                .clip(CircleShape)
+                                .background(AfadaOrangeAccent),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.ArrowForward,
+                                contentDescription = "Mở",
+                                tint = Color.White
+                            )
+                        }
+
+                        androidx.compose.animation.AnimatedVisibility(
+                            visible = isDeleteRevealed,
+                            enter = slideInHorizontally(initialOffsetX = { fullWidth -> fullWidth }) + fadeIn(),
+                            exit = slideOutHorizontally(targetOffsetX = { fullWidth -> fullWidth }) + fadeOut()
+                        ) {
+                            Button(
+                                onClick = onDeleteButtonClick,
+                                colors = ButtonDefaults.buttonColors(containerColor = AfadaRedDebt),
+                                shape = RoundedCornerShape(12.dp),
+                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                                modifier = Modifier.height(44.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Delete,
+                                    contentDescription = "Xóa",
+                                    tint = Color.White,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text(
+                                    text = "Xóa",
+                                    color = Color.White,
+                                    fontSize = 15.sp,
+                                    fontWeight = FontWeight.ExtraBold
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncomingShareInviteCard(
+    invite: StoreShareInviteEntity,
+    onAccept: () -> Unit,
+    onDecline: () -> Unit
+) {
+    val permissionsText = buildList {
+        if (invite.canSell) add("Bán hàng")
+        if (invite.canSettings) add("Cài đặt")
+        if (invite.canDatabase) add("Database")
+    }.joinToString(", ").ifBlank { "Chỉ xem" }
+
+    Card(
+        shape = RoundedCornerShape(16.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFFEAF3FF)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(14.dp)
+        ) {
+            Text(
+                text = invite.dbName,
+                fontSize = 17.sp,
+                fontWeight = FontWeight.ExtraBold,
+                color = AfadaBluePrimary
+            )
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = "Từ: ${invite.ownerEmail.ifBlank { "Chủ cửa hàng" }}",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.Gray
+            )
+            Text(
+                text = "Quyền được cấp: $permissionsText",
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.DarkGray
+            )
+            Spacer(modifier = Modifier.height(10.dp))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.End,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                TextButton(onClick = onDecline) {
+                    Text("Từ chối", fontSize = 13.sp, color = Color.Gray)
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Button(
+                    onClick = onAccept,
+                    colors = ButtonDefaults.buttonColors(containerColor = AfadaGreenSuccess),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp)
+                ) {
+                    Text(
+                        text = "Tham gia",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White
+                    )
                 }
             }
         }

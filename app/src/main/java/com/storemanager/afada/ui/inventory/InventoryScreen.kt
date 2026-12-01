@@ -95,7 +95,7 @@ fun InventoryScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             AfadaTopHeader(
                 title = "KHO HÀNG (${products.size} MÓN)",
-                subtitle = "Nhấn icon bút chì để sửa • Nhấn giữ để xóa",
+                subtitle = null,
                 onBack = onBack
             )
 
@@ -278,8 +278,8 @@ private fun ReadOnlyInventoryCard(
                         Text(
                             text = "Tồn: ${item.formattedStock()}",
                             color = if (item.product.stockBaseQty <= item.product.minStockAlert) AfadaRedDebt else AfadaGreenSuccess,
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 13.sp
+                            fontWeight = FontWeight.Normal,
+                            fontSize = 12.sp
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                     } else {
@@ -557,9 +557,9 @@ private fun UnitPriceLine(label: String, price: Double) {
     ) {
         Text(
             text = label,
-            fontSize = 14.sp,
-            color = Color.DarkGray,
-            fontWeight = FontWeight.SemiBold
+            fontSize = 12.sp,
+            color = Color.Gray,
+            fontWeight = FontWeight.Normal
         )
         if (price > 0) {
             Text(

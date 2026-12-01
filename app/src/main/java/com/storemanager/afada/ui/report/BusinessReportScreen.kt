@@ -283,7 +283,7 @@ fun BusinessReportScreen(
     ) {
         AfadaTopHeader(
             title = "BÁO CÁO KINH DOANH",
-            subtitle = "Doanh thu • Lợi nhuận • Hàng bán chạy",
+            subtitle = null,
             onBack = onBack
         )
 
@@ -335,7 +335,7 @@ fun BusinessReportScreen(
                         ReportMetricTile(
                             title = "Ghi nợ mới",
                             value = FormatUtils.formatVnd(newDebt),
-                            subtitle = "Phát sinh trong kỳ",
+                            subtitle = "",
                             accentColor = if (newDebt > 0) AfadaRedDebt else AfadaOrangeAccent,
                             modifier = Modifier.weight(1f)
                         )
@@ -579,7 +579,8 @@ fun BusinessReportScreen(
                                         )
                                         Text(
                                             text = "Đã bán: ${item.totalQty} ${item.unitName}",
-                                            fontSize = 13.sp,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Normal,
                                             color = Color.Gray
                                         )
                                     }
@@ -636,8 +637,8 @@ private fun ReportMetricTile(
         ) {
             Text(
                 text = title,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
                 color = Color.Gray,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
@@ -650,13 +651,16 @@ private fun ReportMetricTile(
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = Color.DarkGray,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
+            if (subtitle.isNotBlank()) {
+                Text(
+                    text = subtitle,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.Gray,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
         }
     }
 }
@@ -667,7 +671,7 @@ private fun ReportBreakdownRow(label: String, value: String, valueColor: Color) 
         modifier = Modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = label, fontSize = 14.sp, color = Color.DarkGray)
+        Text(text = label, fontSize = 13.sp, fontWeight = FontWeight.Normal, color = Color.DarkGray)
         Text(text = value, fontSize = 14.sp, fontWeight = FontWeight.Bold, color = valueColor)
     }
 }

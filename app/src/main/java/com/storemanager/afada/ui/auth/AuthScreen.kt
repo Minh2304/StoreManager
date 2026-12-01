@@ -172,21 +172,18 @@ fun AuthScreen(
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(4.dp))
+            if (mode != AuthMode.LOGIN) {
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = if (mode == AuthMode.REGISTER) "Đăng ký tài khoản mới" else "Lấy lại mật khẩu qua Email",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Normal,
+                    color = Color.Gray,
+                    textAlign = TextAlign.Center
+                )
+            }
 
-            Text(
-                text = when (mode) {
-                    AuthMode.LOGIN -> "Đăng nhập"
-                    AuthMode.REGISTER -> "Đăng ký tài khoản Email mới"
-                    AuthMode.FORGOT_PASS -> "Lấy lại mật khẩu qua Email"
-                },
-                fontSize = 16.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = Color.DarkGray,
-                textAlign = TextAlign.Center
-            )
-
-            Spacer(modifier = Modifier.height(20.dp))
+            Spacer(modifier = Modifier.height(18.dp))
 
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -202,8 +199,8 @@ fun AuthScreen(
                     OutlinedTextField(
                         value = email,
                         onValueChange = { email = it },
-                        label = { Text("Email", fontSize = 15.sp) },
-                        placeholder = { Text("vidu@email.com", fontSize = 15.sp) },
+                        label = { Text("Email", fontSize = 13.sp, fontWeight = FontWeight.Normal) },
+                        placeholder = { Text("vidu@email.com", fontSize = 13.sp, fontWeight = FontWeight.Normal) },
                         leadingIcon = { Icon(Icons.Default.Email, contentDescription = null) },
                         textStyle = TextStyle(fontSize = 17.sp, fontWeight = FontWeight.Medium),
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Email),
@@ -219,7 +216,8 @@ fun AuthScreen(
                         label = {
                             Text(
                                 text = if (mode == AuthMode.FORGOT_PASS) "Mật khẩu mới" else "Mật khẩu",
-                                fontSize = 15.sp
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal
                             )
                         },
                         leadingIcon = { Icon(Icons.Default.Lock, contentDescription = null) },
@@ -246,8 +244,8 @@ fun AuthScreen(
                         ) {
                             Text(
                                 text = "Đăng nhập bằng Gmail",
-                                fontSize = 16.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Normal,
                                 color = AfadaBluePrimary,
                                 textDecoration = TextDecoration.Underline,
                                 modifier = Modifier
@@ -266,7 +264,7 @@ fun AuthScreen(
                             OutlinedTextField(
                                 value = otpCode,
                                 onValueChange = { if (it.length <= 6) otpCode = it.filter { ch -> ch.isDigit() } },
-                                label = { Text("Mã 6 số", fontSize = 15.sp) },
+                                label = { Text("Mã 6 số", fontSize = 13.sp, fontWeight = FontWeight.Normal) },
                                 leadingIcon = { Icon(Icons.Default.Key, contentDescription = null) },
                                 textStyle = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.ExtraBold),
                                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
@@ -371,8 +369,8 @@ fun AuthScreen(
                 ) {
                     Text(
                         text = "Đăng ký mới",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
                         color = AfadaBluePrimary,
                         textDecoration = TextDecoration.Underline,
                         modifier = Modifier
@@ -387,8 +385,8 @@ fun AuthScreen(
 
                     Text(
                         text = "Quên mật khẩu",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
                         color = AfadaRedDebt,
                         textDecoration = TextDecoration.Underline,
                         modifier = Modifier
@@ -408,8 +406,8 @@ fun AuthScreen(
                 ) {
                     Text(
                         text = "Quay lại Đăng nhập",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Normal,
                         color = AfadaBluePrimary,
                         textDecoration = TextDecoration.Underline,
                         modifier = Modifier
@@ -440,8 +438,8 @@ fun AuthScreen(
         ) {
             Text(
                 text = "v${updateState.currentVersionName}",
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Bold,
+                fontSize = 12.sp,
+                fontWeight = FontWeight.Normal,
                 color = AfadaBluePrimary,
                 textDecoration = TextDecoration.Underline
             )

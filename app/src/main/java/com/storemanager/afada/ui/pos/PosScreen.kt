@@ -159,8 +159,8 @@ fun PosScreen(
                                         Text(
                                             text = "Nợ cũ: ${FormatUtils.formatVnd(activeCustomer.totalDebt)} ${if (activeCustomer.emptyCrateNote.isNotBlank()) "• ${activeCustomer.emptyCrateNote}" else ""}",
                                             color = Color(0xFFFFD54F),
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Normal
                                         )
                                     }
                                 }
@@ -169,8 +169,8 @@ fun PosScreen(
                                 Text(
                                     text = "Đổi khách",
                                     color = AfadaBluePrimary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
@@ -189,7 +189,7 @@ fun PosScreen(
                 OutlinedTextField(
                     value = posState.searchQuery,
                     onValueChange = { viewModel.updatePosSearch(it) },
-                    placeholder = { Text("Tìm tên hàng (VD: Hà Nội, Tiger...)", fontSize = 16.sp) },
+                    placeholder = { Text("Tìm tên hàng...", fontSize = 14.sp, fontWeight = FontWeight.Normal) },
                     leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
                     trailingIcon = {
                         if (posState.searchQuery.isNotEmpty()) {

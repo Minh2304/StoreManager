@@ -2,9 +2,12 @@ package com.storemanager.afada.ui.report
 
 import android.content.Intent
 import android.net.Uri
+import java.util.Calendar
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -29,6 +32,7 @@ import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.OpenInNew
 import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -37,14 +41,19 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Tab
 import androidx.compose.material3.TabRow
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -62,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.storemanager.afada.core.designsystem.AfadaTopHeader
 import com.storemanager.afada.data.local.OrderWithItems
+import com.storemanager.afada.data.remote.DirectGoogleSheetsClient
 import com.storemanager.afada.ui.FormatUtils
 import com.storemanager.afada.ui.StoreViewModel
 import com.storemanager.afada.ui.pos.OrderReceiptDialog
@@ -84,8 +94,32 @@ fun ReportAndSheetScreen(
     onBack: (() -> Unit)? = null
 ) {
     val settingsState by viewModel.settingsState.collectAsState()
+    val currentDatabase by viewModel.currentDatabase.collectAsState()
 
-    var selectedTab by remember(initialTab) { mutableIntStateOf(initialTab.coerceIn(0, 2)) }
+    val canSettings = currentDatabase?.canSettings ?: true
+    val canDatabase = currentDatabase?.canDatabase ?: true
+
+    val visibleTabs = remember(canSettings, canDatabase) {
+        buildList {
+            if (canSettings) {
+                add(0 to "Cài đặt chung")
+                add(1 to "Máy in")
+            }
+            if (canDatabase) {
+                add(2 to "Database")
+            }
+        }
+    }
+
+    var selectedTabKey by remember(initialTab, visibleTabs) {
+        val preferred = initialTab.coerceIn(0, 2)
+        val initialKey = if (visibleTabs.any { it.first == preferred }) {
+            preferred
+        } else {
+            visibleTabs.firstOrNull()?.first ?: -1
+        }
+        mutableIntStateOf(initialKey)
+    }
 
     Column(
         modifier = Modifier
@@ -94,40 +128,50 @@ fun ReportAndSheetScreen(
     ) {
         AfadaTopHeader(
             title = "CÀI ĐẶT CỬA HÀNG",
-            subtitle = "Cài đặt chung • Máy in Bluetooth • Database",
+            subtitle = null,
             onBack = onBack
         )
 
-        TabRow(
-            selectedTabIndex = selectedTab,
-            containerColor = Color.White,
-            contentColor = AfadaBluePrimary
-        ) {
-            Tab(
-                selected = selectedTab == 0,
-                onClick = { selectedTab = 0 },
-                text = { Text("Cài đặt chung", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-            )
-            Tab(
-                selected = selectedTab == 1,
-                onClick = { selectedTab = 1 },
-                text = { Text("Máy in", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-            )
-            Tab(
-                selected = selectedTab == 2,
-                onClick = { selectedTab = 2 },
-                text = { Text("Database", fontSize = 15.sp, fontWeight = FontWeight.Bold) }
-            )
-        }
+        if (visibleTabs.isEmpty()) {
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(24.dp),
+                contentAlignment = Alignment.Center
+            ) {
+                Text(
+                    text = "Tài khoản chưa được cấp quyền xem Cài đặt hoặc Database",
+                    fontSize = 14.sp,
+                    color = Color.Gray,
+                    fontWeight = FontWeight.Normal
+                )
+            }
+        } else {
+            val selectedTabIndex = visibleTabs.indexOfFirst { it.first == selectedTabKey }.coerceAtLeast(0)
 
-        when (selectedTab) {
-            0 -> GeneralSettingsTabContent(
-                viewModel = viewModel,
-                manageStockEnabled = settingsState.manageStockEnabled,
-                onToggleManageStock = { viewModel.toggleManageStock(it) }
-            )
-            1 -> PrinterSettingsSection(viewModel = viewModel)
-            2 -> DatabaseGoogleSheetsTabContent(viewModel = viewModel)
+            TabRow(
+                selectedTabIndex = selectedTabIndex,
+                containerColor = Color.White,
+                contentColor = AfadaBluePrimary
+            ) {
+                visibleTabs.forEach { (tabKey, title) ->
+                    Tab(
+                        selected = selectedTabKey == tabKey,
+                        onClick = { selectedTabKey = tabKey },
+                        text = { Text(title, fontSize = 14.sp, fontWeight = FontWeight.Medium) }
+                    )
+                }
+            }
+
+            when (selectedTabKey) {
+                0 -> GeneralSettingsTabContent(
+                    viewModel = viewModel,
+                    manageStockEnabled = settingsState.manageStockEnabled,
+                    onToggleManageStock = { viewModel.toggleManageStock(it) }
+                )
+                1 -> PrinterSettingsSection(viewModel = viewModel)
+                2 -> DatabaseGoogleSheetsTabContent(viewModel = viewModel)
+            }
         }
     }
 }
@@ -193,9 +237,9 @@ private fun GeneralSettingsTabContent(
                                 } else {
                                     "Đang TẮT: Không cần quan tâm số lượng hàng tồn"
                                 },
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
                                 color = if (manageStockEnabled) AfadaGreenSuccess else Color.Gray,
-                                fontWeight = FontWeight.Medium
+                                fontWeight = FontWeight.Normal
                             )
                         }
                     }
@@ -249,8 +293,9 @@ private fun GeneralSettingsTabContent(
                                     color = Color(0xFF1A1C1E)
                                 )
                                 Text(
-                                    text = "Phiên bản v${updateState.currentVersionName}",
-                                    fontSize = 13.sp,
+                                    text = "v${updateState.currentVersionName}",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
                                     color = Color.Gray
                                 )
                             }
@@ -345,9 +390,9 @@ private fun SoftwareDetailRow(label: String, value: String) {
     ) {
         Text(
             text = label,
-            fontSize = 14.sp,
+            fontSize = 12.sp,
             color = Color.Gray,
-            fontWeight = FontWeight.Medium
+            fontWeight = FontWeight.Normal
         )
         Text(
             text = value,
@@ -426,8 +471,9 @@ private fun DatabaseGoogleSheetsTabContent(
                                 color = Color(0xFF1A1C1E)
                             )
                             Text(
-                                text = "Gmail: ${authState.loggedInEmail}",
-                                fontSize = 14.sp,
+                                text = authState.loggedInEmail,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal,
                                 color = Color.Gray
                             )
                         }
@@ -452,28 +498,23 @@ private fun DatabaseGoogleSheetsTabContent(
                         ) {
                             Text(
                                 text = statusText,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal,
                                 color = if (realSheetUrl != null && !syncState.isError) AfadaGreenSuccess else AfadaRedDebt
                             )
 
                             if (realSheetUrl != null) {
                                 Text(
-                                    text = "Link Google Sheet của cửa hàng:",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = Color.DarkGray
-                                )
-                                Text(
                                     text = realSheetUrl,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
                                     color = AfadaBluePrimary
                                 )
                             } else {
                                 Text(
-                                    text = "Nhấn nút bên dưới để tạo ngay 1 file Google Sheet mới trong Google Drive của tài khoản ${authState.loggedInEmail} và đồng bộ toàn bộ dữ liệu hiện tại.",
-                                    fontSize = 13.sp,
+                                    text = "Nhấn nút bên dưới để tạo Google Sheet mới trong Drive (${authState.loggedInEmail}).",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
                                     color = Color.DarkGray
                                 )
                             }
@@ -538,7 +579,9 @@ private fun DatabaseGoogleSheetsTabContent(
 
 /**
  * Màn hình Lịch sử đơn hàng riêng khi người dùng nhấn nút "Lịch sử" ở Trang chủ
+ * (Tối ưu hiển thị ~100 đơn/ngày: lọc theo Hôm nay / Tháng này / Tháng trước / Tất cả, tìm kiếm & phân trang 50 đơn)
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun OrderHistoryScreen(
     viewModel: StoreViewModel,
@@ -546,7 +589,54 @@ fun OrderHistoryScreen(
 ) {
     val orders by viewModel.ordersWithItems.collectAsState()
     var viewingOrderReceipt by remember { mutableStateOf<OrderWithItems?>(null) }
-    val totalRevenue = orders.sumOf { it.order.finalAmount }
+    var selectedPeriod by remember { mutableIntStateOf(1) } // Mặc định Tháng này để tải mượt
+    var searchQuery by remember { mutableStateOf("") }
+    var visibleLimit by remember(selectedPeriod, searchQuery) { mutableIntStateOf(50) }
+
+    val (todayStartMs, monthStartMs, prevMonthStartMs) = remember(orders.size) {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+        }
+        val todayStart = cal.timeInMillis
+
+        val monthCal = (cal.clone() as Calendar).apply { set(Calendar.DAY_OF_MONTH, 1) }
+        val monthStart = monthCal.timeInMillis
+
+        val prevCal = (monthCal.clone() as Calendar).apply { add(Calendar.MONTH, -1) }
+        val prevStart = prevCal.timeInMillis
+
+        Triple(todayStart, monthStart, prevStart)
+    }
+
+    val filteredOrders = remember(orders, selectedPeriod, searchQuery, todayStartMs, monthStartMs, prevMonthStartMs) {
+        val byPeriod = when (selectedPeriod) {
+            0 -> orders.filter { it.order.orderDate >= todayStartMs }
+            1 -> orders.filter { it.order.orderDate >= monthStartMs }
+            2 -> orders.filter { it.order.orderDate in prevMonthStartMs until monthStartMs }
+            else -> orders
+        }
+        val q = searchQuery.trim()
+        if (q.isBlank()) {
+            byPeriod
+        } else {
+            byPeriod.filter {
+                it.order.customerName.contains(q, ignoreCase = true) ||
+                    it.order.orderId.contains(q, ignoreCase = true)
+            }
+        }
+    }
+
+    val visibleOrders = remember(filteredOrders, visibleLimit) {
+        filteredOrders.take(visibleLimit)
+    }
+    val totalRevenue = remember(filteredOrders) {
+        filteredOrders.sumOf { it.order.finalAmount }
+    }
+
+    val periodTabs = listOf("Hôm nay", "Tháng này", "Tháng trước", "Tất cả")
 
     Column(
         modifier = Modifier
@@ -555,14 +645,57 @@ fun OrderHistoryScreen(
     ) {
         AfadaTopHeader(
             title = "LỊCH SỬ ĐƠN HÀNG",
-            subtitle = "Đã bán: ${orders.size} hóa đơn",
+            subtitle = "${filteredOrders.size}/${orders.size} hóa đơn",
             onBack = onBack
         )
+
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Color.White)
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                periodTabs.forEachIndexed { index, label ->
+                    FilterChip(
+                        selected = selectedPeriod == index,
+                        onClick = { selectedPeriod = index },
+                        label = {
+                            Text(
+                                text = label,
+                                fontSize = 12.sp,
+                                fontWeight = if (selectedPeriod == index) FontWeight.Bold else FontWeight.Normal
+                            )
+                        },
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = AfadaBluePrimary.copy(alpha = 0.14f),
+                            selectedLabelColor = AfadaBluePrimary
+                        )
+                    )
+                }
+            }
+
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                placeholder = { Text("Tìm mã đơn hoặc tên khách...", fontSize = 13.sp) },
+                leadingIcon = { Icon(Icons.Default.Search, contentDescription = null) },
+                singleLine = true,
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
 
         LazyColumn(
             modifier = Modifier.fillMaxSize(),
             contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             item {
                 Card(
@@ -574,19 +707,19 @@ fun OrderHistoryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(18.dp),
+                            .padding(16.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Text(
-                            text = "TỔNG TIỀN BÁN (${orders.size} đơn):",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.Bold,
+                            text = "Tổng tiền (${filteredOrders.size} đơn):",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold,
                             color = Color.DarkGray
                         )
                         Text(
                             text = FormatUtils.formatVnd(totalRevenue),
-                            fontSize = 20.sp,
+                            fontSize = 19.sp,
                             fontWeight = FontWeight.ExtraBold,
                             color = AfadaGreenSuccess
                         )
@@ -594,8 +727,11 @@ fun OrderHistoryScreen(
                 }
             }
 
-            items(orders, key = { it.order.orderId }) { orderWithItems ->
+            items(visibleOrders, key = { it.order.orderId }) { orderWithItems ->
                 val o = orderWithItems.order
+                val sheetName = remember(o.orderDate) {
+                    DirectGoogleSheetsClient.monthlyOrderSheetName(o.orderDate)
+                }
                 Card(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -606,27 +742,34 @@ fun OrderHistoryScreen(
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(16.dp),
+                            .padding(14.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = o.customerName,
-                                fontWeight = FontWeight.ExtraBold,
-                                fontSize = 17.sp
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 16.sp
                             )
                             Text(
                                 text = "#${o.orderId} • ${FormatUtils.formatDateTime(o.orderDate)}",
-                                fontSize = 14.sp,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal,
+                                color = Color.Gray
+                            )
+                            Text(
+                                text = "Sheet: $sheetName",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Normal,
                                 color = Color.Gray
                             )
                             if (o.note.isNotBlank()) {
                                 Text(
                                     text = "Vỏ két: ${o.note}",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
                                     color = AfadaBluePrimary,
-                                    fontWeight = FontWeight.SemiBold
+                                    fontWeight = FontWeight.Normal
                                 )
                             }
                         }
@@ -634,8 +777,31 @@ fun OrderHistoryScreen(
                             text = FormatUtils.formatVnd(o.finalAmount),
                             fontWeight = FontWeight.ExtraBold,
                             color = AfadaGreenSuccess,
-                            fontSize = 18.sp
+                            fontSize = 17.sp
                         )
+                    }
+                }
+            }
+
+            if (filteredOrders.size > visibleOrders.size) {
+                item {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 8.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        OutlinedButton(
+                            onClick = { visibleLimit += 50 },
+                            shape = RoundedCornerShape(12.dp)
+                        ) {
+                            Text(
+                                text = "Xem thêm (${filteredOrders.size - visibleOrders.size} đơn còn lại)",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = AfadaBluePrimary
+                            )
+                        }
                     }
                 }
             }

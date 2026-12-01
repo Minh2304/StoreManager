@@ -1,8 +1,10 @@
 package com.storemanager.afada.data.remote
 
+import com.storemanager.afada.data.local.AttendanceRecordEntity
 import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
+import com.storemanager.afada.data.local.EmployeeEntity
 import com.storemanager.afada.data.local.OrderEntity
 import com.storemanager.afada.data.local.OrderItemEntity
 import com.storemanager.afada.data.local.ProductEntity
@@ -32,7 +34,9 @@ data class SheetSyncPayload(
     val orders: List<OrderEntity>? = null,
     val orderItems: List<OrderItemEntity>? = null,
     val debtTransactions: List<DebtTransactionEntity>? = null,
-    val cashflowTransactions: List<CashflowTransactionEntity>? = null
+    val cashflowTransactions: List<CashflowTransactionEntity>? = null,
+    val employees: List<EmployeeEntity>? = null,
+    val attendanceRecords: List<AttendanceRecordEntity>? = null
 )
 
 data class SheetPullResponse(
@@ -46,7 +50,9 @@ data class SheetPullResponse(
     val orders: List<OrderEntity>? = null,
     val orderItems: List<OrderItemEntity>? = null,
     val debtTransactions: List<DebtTransactionEntity>? = null,
-    val cashflowTransactions: List<CashflowTransactionEntity>? = null
+    val cashflowTransactions: List<CashflowTransactionEntity>? = null,
+    val employees: List<EmployeeEntity>? = null,
+    val attendanceRecords: List<AttendanceRecordEntity>? = null
 )
 
 data class SheetPostResponse(

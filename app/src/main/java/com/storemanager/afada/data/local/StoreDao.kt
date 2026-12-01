@@ -128,6 +128,9 @@ interface StoreDao {
     @Query("UPDATE orders SET isSynced = 1 WHERE dbId = :dbId")
     suspend fun markAllOrdersSynced(dbId: String)
 
+    @Query("UPDATE orders SET isSynced = 1 WHERE orderId = :orderId")
+    suspend fun markOrderSyncedById(orderId: String)
+
     // --- DEBT TRANSACTIONS ---
     @Query("SELECT * FROM debt_transactions WHERE dbId = :dbId ORDER BY date DESC")
     fun observeDebtTransactions(dbId: String): Flow<List<DebtTransactionEntity>>
@@ -159,6 +162,56 @@ interface StoreDao {
 
     @Query("DELETE FROM cashflow_transactions WHERE dbId = :dbId")
     suspend fun deleteCashflowTransactionsByDb(dbId: String)
+
+    // --- EMPLOYEES & ATTENDANCE (NHÂN VIÊN & CHẤM CÔNG) ---
+    @Query("SELECT * FROM employees WHERE dbId = :dbId ORDER BY isActive DESC, name ASC")
+    fun observeEmployees(dbId: String): Flow<List<EmployeeEntity>>
+
+    @Query("SELECT * FROM employees WHERE dbId = :dbId ORDER BY name ASC")
+    suspend fun getAllEmployees(dbId: String): List<EmployeeEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmployee(employee: EmployeeEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEmployees(list: List<EmployeeEntity>)
+
+    @Query("DELETE FROM employees WHERE employeeId = :employeeId")
+    suspend fun deleteEmployeeById(employeeId: String)
+
+    @Query("DELETE FROM employees WHERE dbId = :dbId")
+    suspend fun deleteEmployeesByDb(dbId: String)
+
+    @Query("SELECT * FROM attendance_records WHERE dbId = :dbId ORDER BY dateKey DESC, updatedAt DESC")
+    fun observeAttendanceRecords(dbId: String): Flow<List<AttendanceRecordEntity>>
+
+    @Query("SELECT * FROM attendance_records WHERE dbId = :dbId ORDER BY dateKey DESC")
+    suspend fun getAllAttendanceRecords(dbId: String): List<AttendanceRecordEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttendanceRecord(record: AttendanceRecordEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAttendanceRecords(list: List<AttendanceRecordEntity>)
+
+    @Query("DELETE FROM attendance_records WHERE dbId = :dbId")
+    suspend fun deleteAttendanceByDb(dbId: String)
+
+    // --- SHARE INVITES (CHIA SẺ QUYỀN TRUY CẬP CỬA HÀNG) ---
+    @Query("SELECT * FROM store_share_invites WHERE LOWER(targetEmail) = LOWER(:email) AND status = 'PENDING' ORDER BY createdAt DESC")
+    fun observePendingShareInvitesForEmail(email: String): Flow<List<StoreShareInviteEntity>>
+
+    @Query("SELECT * FROM store_share_invites WHERE shareId = :shareId LIMIT 1")
+    suspend fun getShareInviteById(shareId: String): StoreShareInviteEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertShareInvite(invite: StoreShareInviteEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertShareInvites(list: List<StoreShareInviteEntity>)
+
+    @Query("UPDATE store_share_invites SET status = :status WHERE shareId = :shareId")
+    suspend fun updateShareInviteStatus(shareId: String, status: String)
 
     @Query("SELECT COUNT(*) FROM products WHERE dbId = :dbId")
     suspend fun getProductCount(dbId: String): Int

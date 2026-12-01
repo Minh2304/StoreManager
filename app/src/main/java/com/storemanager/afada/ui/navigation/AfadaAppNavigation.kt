@@ -7,10 +7,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.ui.platform.LocalContext
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import com.storemanager.afada.ui.StoreViewModel
+import com.storemanager.afada.ui.attendance.AttendanceScreen
 import com.storemanager.afada.ui.auth.AuthScreen
 import com.storemanager.afada.ui.auth.DatabaseListScreen
 import com.storemanager.afada.ui.customer.CustomerScreen
@@ -30,8 +32,13 @@ import com.storemanager.afada.ui.report.ReportAndSheetScreen
  */
 @Composable
 fun AfadaAppNavigation(viewModel: StoreViewModel) {
+    val context = LocalContext.current
     val authState by viewModel.authState.collectAsState()
     val pendingConsentIntent by viewModel.pendingGoogleConsentIntent.collectAsState()
+
+    LaunchedEffect(Unit) {
+        viewModel.cleanupOldUpdateApks(context)
+    }
 
     val googleConsentLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
@@ -138,6 +145,12 @@ fun AfadaMainStoreHost(viewModel: StoreViewModel) {
         }
         composable("cashbook") {
             CashbookScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("attendance") {
+            AttendanceScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() }
             )

@@ -111,7 +111,7 @@ fun CashbookScreen(
     ) {
         AfadaTopHeader(
             title = "SỔ THU - CHI",
-            subtitle = "Theo dõi dòng tiền & quỹ cửa hàng",
+            subtitle = null,
             onBack = onBack
         )
 
@@ -144,21 +144,18 @@ fun CashbookScreen(
                         CashbookSummaryColumn(
                             label = "Tổng Thu",
                             value = "+${formatCompactVnd(totalIncome)}",
-                            fullValue = FormatUtils.formatVnd(totalIncome),
                             color = AfadaGreenSuccess,
                             modifier = Modifier.weight(1f)
                         )
                         CashbookSummaryColumn(
                             label = "Tổng Chi",
                             value = "-${formatCompactVnd(totalExpense)}",
-                            fullValue = FormatUtils.formatVnd(totalExpense),
                             color = AfadaRedDebt,
                             modifier = Modifier.weight(1f)
                         )
                         CashbookSummaryColumn(
                             label = "Tồn quỹ",
                             value = formatCompactVnd(netBalance),
-                            fullValue = FormatUtils.formatVnd(netBalance),
                             color = AfadaBluePrimary,
                             modifier = Modifier.weight(1f)
                         )
@@ -300,14 +297,16 @@ fun CashbookScreen(
                                 Spacer(modifier = Modifier.height(4.dp))
                                 Text(
                                     text = "${item.paymentMethod} • ${FormatUtils.formatDateTime(item.date)}",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Normal,
                                     color = Color.Gray
                                 )
                                 if (item.note.isNotBlank()) {
                                     Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = item.note,
-                                        fontSize = 13.sp,
+                                        fontSize = 12.sp,
+                                        fontWeight = FontWeight.Normal,
                                         color = Color.DarkGray,
                                         maxLines = 2,
                                         overflow = TextOverflow.Ellipsis
@@ -400,7 +399,6 @@ fun CashbookScreen(
 private fun CashbookSummaryColumn(
     label: String,
     value: String,
-    fullValue: String,
     color: Color,
     modifier: Modifier = Modifier
 ) {
@@ -408,20 +406,13 @@ private fun CashbookSummaryColumn(
         modifier = modifier,
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        Text(text = label, fontSize = 13.sp, color = Color.Gray, fontWeight = FontWeight.Medium)
+        Text(text = label, fontSize = 12.sp, color = Color.Gray, fontWeight = FontWeight.Normal)
         Spacer(modifier = Modifier.height(4.dp))
         Text(
             text = value,
             fontSize = 18.sp,
             fontWeight = FontWeight.ExtraBold,
             color = color,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = fullValue,
-            fontSize = 11.sp,
-            color = Color.DarkGray,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis
         )

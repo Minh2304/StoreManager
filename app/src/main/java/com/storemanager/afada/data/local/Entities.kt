@@ -1,7 +1,9 @@
 package com.storemanager.afada.data.local
 
+import androidx.room.ColumnInfo
 import androidx.room.Embedded
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import androidx.room.Relation
 
@@ -16,7 +18,7 @@ data class UserAccountEntity(
 )
 
 /**
- * Bảng lưu Danh sách Database (Cửa hàng) thuộc về từng Gmail
+ * Bảng lưu Danh sách Database (Cửa hàng) thuộc về từng Gmail hoặc được chia sẻ
  */
 @Entity(tableName = "store_databases")
 data class StoreDatabaseEntity(
@@ -25,7 +27,12 @@ data class StoreDatabaseEntity(
     val dbName: String,
     val spreadsheetId: String = "",
     val spreadsheetUrl: String = "",
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    @ColumnInfo(defaultValue = "1") val isOwner: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val canSell: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val canSettings: Boolean = true,
+    @ColumnInfo(defaultValue = "1") val canDatabase: Boolean = true,
+    @ColumnInfo(defaultValue = "''") val sharedByEmail: String = ""
 )
 
 @Entity(tableName = "products")
@@ -138,7 +145,10 @@ data class CustomerEntity(
     val updatedAt: Long = System.currentTimeMillis()
 )
 
-@Entity(tableName = "orders")
+@Entity(
+    tableName = "orders",
+    indices = [Index(value = ["dbId", "orderDate"], name = "idx_orders_db_date")]
+)
 data class OrderEntity(
     @PrimaryKey val orderId: String,
     val dbId: String = "DEFAULT_DB",
@@ -155,7 +165,10 @@ data class OrderEntity(
     val isSynced: Boolean = false
 )
 
-@Entity(tableName = "order_items")
+@Entity(
+    tableName = "order_items",
+    indices = [Index(value = ["dbId", "orderId"], name = "idx_order_items_db_order")]
+)
 data class OrderItemEntity(
     @PrimaryKey val itemId: String,
     val dbId: String = "DEFAULT_DB",
@@ -192,7 +205,10 @@ data class DebtTransactionEntity(
     val note: String = ""
 )
 
-@Entity(tableName = "cashflow_transactions")
+@Entity(
+    tableName = "cashflow_transactions",
+    indices = [Index(value = ["dbId", "date"], name = "idx_cashflow_db_date")]
+)
 data class CashflowTransactionEntity(
     @PrimaryKey val transId: String,
     val dbId: String = "DEFAULT_DB",
@@ -203,4 +219,54 @@ data class CashflowTransactionEntity(
     val paymentMethod: String = "Tiền mặt",
     val note: String = "",
     val refOrderId: String = ""
+)
+
+@Entity(
+    tableName = "employees",
+    indices = [Index(value = ["dbId"], name = "idx_employees_db")]
+)
+data class EmployeeEntity(
+    @PrimaryKey val employeeId: String,
+    val dbId: String = "DEFAULT_DB",
+    val name: String,
+    val phone: String = "",
+    val role: String = "Nhân viên",
+    val dailyWage: Double = 0.0,
+    val isActive: Boolean = true,
+    val createdAt: Long = System.currentTimeMillis()
+)
+
+@Entity(
+    tableName = "attendance_records",
+    indices = [Index(value = ["dbId", "dateKey"], name = "idx_attendance_db_date")]
+)
+data class AttendanceRecordEntity(
+    @PrimaryKey val recordId: String,
+    val dbId: String = "DEFAULT_DB",
+    val employeeId: String,
+    val employeeName: String,
+    val dateKey: String, // yyyy-MM-dd
+    val checkInTime: String = "",
+    val checkOutTime: String = "",
+    val workUnits: Double = 1.0, // 1.0 (Đủ công), 0.5 (Nửa công), 0.0 (Nghỉ)
+    val overtimeHours: Double = 0.0,
+    val note: String = "",
+    val updatedAt: Long = System.currentTimeMillis()
+)
+
+@Entity(tableName = "store_share_invites")
+data class StoreShareInviteEntity(
+    @PrimaryKey val shareId: String,
+    val spreadsheetId: String,
+    val spreadsheetUrl: String,
+    val dbName: String,
+    val ownerEmail: String,
+    val targetEmail: String = "",
+    val shareCode: String = "",
+    val canSell: Boolean = true,
+    val canSettings: Boolean = false,
+    val canDatabase: Boolean = false,
+    val expiresAt: Long,
+    val status: String = "PENDING", // PENDING, ACCEPTED, DECLINED
+    val createdAt: Long = System.currentTimeMillis()
 )

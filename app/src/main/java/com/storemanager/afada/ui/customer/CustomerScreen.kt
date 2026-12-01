@@ -71,7 +71,7 @@ fun CustomerScreen(
         Column(modifier = Modifier.fillMaxSize()) {
             AfadaTopHeader(
                 title = "SỔ CÔNG NỢ",
-                subtitle = "Tổng nợ cần thu: ${FormatUtils.formatVnd(totalCustomerDebt)}",
+                subtitle = "Tổng nợ: ${FormatUtils.formatVnd(totalCustomerDebt)}",
                 onBack = onBack
             )
 
@@ -101,9 +101,10 @@ fun CustomerScreen(
                                     )
                                     if (customer.phone.isNotBlank()) {
                                         Text(
-                                            text = "SĐT: ${customer.phone}",
-                                            fontSize = 15.sp,
-                                            color = Color.DarkGray
+                                            text = customer.phone,
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Normal,
+                                            color = Color.Gray
                                         )
                                     }
                                 }
@@ -120,19 +121,12 @@ fun CustomerScreen(
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Column {
-                                    Text(
-                                        text = "Đang nợ:",
-                                        fontSize = 14.sp,
-                                        color = Color.Gray
-                                    )
-                                    Text(
-                                        text = FormatUtils.formatVnd(customer.totalDebt),
-                                        fontWeight = FontWeight.ExtraBold,
-                                        fontSize = 20.sp,
-                                        color = if (customer.totalDebt > 0) AfadaRedDebt else AfadaGreenSuccess
-                                    )
-                                }
+                                Text(
+                                    text = FormatUtils.formatVnd(customer.totalDebt),
+                                    fontWeight = FontWeight.ExtraBold,
+                                    fontSize = 20.sp,
+                                    color = if (customer.totalDebt > 0) AfadaRedDebt else AfadaGreenSuccess
+                                )
 
                                 if (!customer.customerId.endsWith("KH_LE")) {
                                     Button(
@@ -151,18 +145,18 @@ fun CustomerScreen(
                             }
 
                             if (customer.emptyCrateNote.isNotBlank()) {
-                                Spacer(modifier = Modifier.height(10.dp))
+                                Spacer(modifier = Modifier.height(8.dp))
                                 Surface(
                                     color = Color(0xFFFFF8E1),
                                     shape = RoundedCornerShape(10.dp),
                                     modifier = Modifier.fillMaxWidth()
                                 ) {
                                     Text(
-                                        text = "🍺 Vỏ két: ${customer.emptyCrateNote}",
-                                        fontSize = 15.sp,
+                                        text = "Vỏ két: ${customer.emptyCrateNote}",
+                                        fontSize = 12.sp,
                                         color = Color(0xFFE65100),
-                                        fontWeight = FontWeight.Bold,
-                                        modifier = Modifier.padding(10.dp)
+                                        fontWeight = FontWeight.Normal,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp)
                                     )
                                 }
                             }

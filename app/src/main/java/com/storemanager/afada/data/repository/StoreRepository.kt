@@ -2,9 +2,11 @@ package com.storemanager.afada.data.repository
 
 import android.content.Context
 import android.content.Intent
+import com.storemanager.afada.data.local.AttendanceRecordEntity
 import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
+import com.storemanager.afada.data.local.EmployeeEntity
 import com.storemanager.afada.data.local.OrderEntity
 import com.storemanager.afada.data.local.OrderItemEntity
 import com.storemanager.afada.data.local.OrderWithItems
@@ -14,11 +16,14 @@ import com.storemanager.afada.data.local.ProductWithUnits
 import com.storemanager.afada.data.local.SeedData
 import com.storemanager.afada.data.local.StoreDao
 import com.storemanager.afada.data.local.StoreDatabaseEntity
+import com.storemanager.afada.data.local.StoreShareInviteEntity
 import com.storemanager.afada.data.local.UserAccountEntity
 import com.storemanager.afada.data.remote.DirectGoogleSheetsClient
 import com.storemanager.afada.data.remote.DirectSheetResult
 import com.storemanager.afada.data.remote.GoogleSheetsApi
 import com.storemanager.afada.data.remote.RemoteAppVersionDto
+import com.storemanager.afada.data.remote.ShareCodeCodec
+import com.storemanager.afada.data.remote.ShareCodePayload
 import com.storemanager.afada.data.remote.SheetSyncPayload
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
@@ -38,6 +43,18 @@ sealed class SheetSyncOutcome {
     data class Success(val message: String) : SheetSyncOutcome()
     data class NeedsConsent(val intent: Intent) : SheetSyncOutcome()
     data class Failure(val message: String) : SheetSyncOutcome()
+}
+
+sealed class ShareActionOutcome {
+    data class Success(val message: String, val shareCode: String = "") : ShareActionOutcome()
+    data class NeedsConsent(val intent: Intent) : ShareActionOutcome()
+    data class Failure(val message: String) : ShareActionOutcome()
+}
+
+sealed class JoinStoreOutcome {
+    data class Success(val db: StoreDatabaseEntity, val message: String) : JoinStoreOutcome()
+    data class NeedsConsent(val intent: Intent) : JoinStoreOutcome()
+    data class Failure(val message: String) : JoinStoreOutcome()
 }
 
 data class CartItem(
@@ -76,6 +93,15 @@ class StoreRepository(
 
     fun observeCashflowTransactions(dbId: String): Flow<List<CashflowTransactionEntity>> =
         dao.observeCashflowTransactions(dbId)
+
+    fun observeEmployees(dbId: String): Flow<List<EmployeeEntity>> =
+        dao.observeEmployees(dbId)
+
+    fun observeAttendanceRecords(dbId: String): Flow<List<AttendanceRecordEntity>> =
+        dao.observeAttendanceRecords(dbId)
+
+    fun observePendingShareInvites(email: String): Flow<List<StoreShareInviteEntity>> =
+        dao.observePendingShareInvitesForEmail(email)
 
     // --- SESSION PREFS ---
     fun getLoggedInEmail(): String = prefs.getString("logged_in_email", "") ?: ""
@@ -125,8 +151,8 @@ class StoreRepository(
 
     // --- KIỂM TRA BẢN CẬP NHẬT TỪ XA TRÊN NHÁNH GIT RELEASE ---
     companion object {
-        const val CURRENT_VERSION_CODE = 4
-        const val CURRENT_VERSION_NAME = "1.2.0"
+        const val CURRENT_VERSION_CODE = 6
+        const val CURRENT_VERSION_NAME = "1.3.0"
         const val GIT_REPO_URL = "https://github.com/Minh2304/StoreManager"
         const val GIT_RELEASE_BRANCH = "release"
         const val GIT_VERSION_JSON_URL = "https://raw.githubusercontent.com/Minh2304/StoreManager/release/version.json"
@@ -583,7 +609,7 @@ class StoreRepository(
             return Result.failure(IllegalArgumentException("Mật khẩu đăng nhập không đúng!"))
         }
 
-        if (db.spreadsheetId.isNotBlank()) {
+        if (db.isOwner && db.spreadsheetId.isNotBlank()) {
             try {
                 directSheetsClient.trashSpreadsheet(email, db.spreadsheetId)
             } catch (_: Exception) {
@@ -591,7 +617,7 @@ class StoreRepository(
         }
 
         val webUrl = getWebAppUrl()
-        if (webUrl.isNotBlank()) {
+        if (db.isOwner && webUrl.isNotBlank()) {
             try {
                 val res = api.postAction(
                     webUrl,
@@ -617,13 +643,16 @@ class StoreRepository(
         dao.deleteOrderItemsByDb(db.dbId)
         dao.deleteDebtTransactionsByDb(db.dbId)
         dao.deleteCashflowTransactionsByDb(db.dbId)
+        dao.deleteEmployeesByDb(db.dbId)
+        dao.deleteAttendanceByDb(db.dbId)
         dao.deleteDatabaseById(db.dbId)
 
         if (getCurrentDbId() == db.dbId) {
             saveCurrentDb("", "", "")
         }
 
-        return Result.success("Đã xóa cửa hàng \"${db.dbName}\"!")
+        val msg = if (db.isOwner) "Đã xóa cửa hàng \"${db.dbName}\"!" else "Đã gỡ cửa hàng chia sẻ \"${db.dbName}\" khỏi máy!"
+        return Result.success(msg)
     }
 
     /**
@@ -885,24 +914,332 @@ class StoreRepository(
         dao.deleteCashflowTransactionById(transId)
     }
 
+    // --- 4. QUẢN LÝ NHÂN VIÊN & CHẤM CÔNG ---
+
+    suspend fun saveEmployee(dbId: String, employee: EmployeeEntity) {
+        if (dbId.isBlank()) return
+        dao.insertEmployee(employee.copy(dbId = dbId))
+    }
+
+    suspend fun deleteEmployee(employeeId: String) {
+        if (employeeId.isBlank()) return
+        dao.deleteEmployeeById(employeeId)
+    }
+
+    suspend fun saveAttendanceRecord(record: AttendanceRecordEntity) {
+        if (record.dbId.isBlank()) return
+        dao.insertAttendanceRecord(record)
+    }
+
+    // --- 5. CHIA SẺ QUYỀN TRUY CẬP CỬA HÀNG (GMAIL / MÃ CODE 1 GIỜ) ---
+
+    suspend fun shareStoreByGmail(
+        db: StoreDatabaseEntity,
+        targetEmailInput: String,
+        canSell: Boolean,
+        canSettings: Boolean,
+        canDatabase: Boolean
+    ): ShareActionOutcome {
+        val myEmail = getLoggedInEmail().trim().lowercase()
+        val targetEmail = targetEmailInput.trim().lowercase()
+        if (targetEmail.isBlank() || !isValidEmail(targetEmail)) {
+            return ShareActionOutcome.Failure("Vui lòng nhập địa chỉ Gmail hợp lệ!")
+        }
+        if (targetEmail == myEmail) {
+            return ShareActionOutcome.Failure("Không thể tự chia sẻ cho chính tài khoản đang đăng nhập!")
+        }
+        if (db.spreadsheetId.isBlank()) {
+            return ShareActionOutcome.Failure("Cửa hàng này chưa có file Google Sheet trên Gmail!")
+        }
+        if (!canSell && !canSettings && !canDatabase) {
+            return ShareActionOutcome.Failure("Vui lòng chọn ít nhất 1 quyền chia sẻ!")
+        }
+
+        when (val permRes = directSheetsClient.grantSpreadsheetPermission(myEmail, db.spreadsheetId, targetEmail)) {
+            is DirectSheetResult.NeedsConsent -> return ShareActionOutcome.NeedsConsent(permRes.intent)
+            is DirectSheetResult.Error -> return ShareActionOutcome.Failure(permRes.message)
+            is DirectSheetResult.DuplicateName -> return ShareActionOutcome.Failure(permRes.message)
+            is DirectSheetResult.Success -> Unit
+        }
+
+        val now = System.currentTimeMillis()
+        val invite = StoreShareInviteEntity(
+            shareId = "SHR_${UUID.randomUUID().toString().take(8).uppercase()}",
+            spreadsheetId = db.spreadsheetId,
+            spreadsheetUrl = db.spreadsheetUrl,
+            dbName = db.dbName,
+            ownerEmail = myEmail,
+            targetEmail = targetEmail,
+            shareCode = "",
+            canSell = canSell,
+            canSettings = canSettings,
+            canDatabase = canDatabase,
+            expiresAt = now + 7L * 24L * 60L * 60L * 1000L,
+            status = "PENDING",
+            createdAt = now
+        )
+
+        when (val sheetRes = directSheetsClient.appendShareInviteToSheet(myEmail, db.spreadsheetId, invite)) {
+            is DirectSheetResult.NeedsConsent -> return ShareActionOutcome.NeedsConsent(sheetRes.intent)
+            is DirectSheetResult.Error -> return ShareActionOutcome.Failure(sheetRes.message)
+            is DirectSheetResult.DuplicateName -> return ShareActionOutcome.Failure(sheetRes.message)
+            is DirectSheetResult.Success -> Unit
+        }
+
+        dao.insertShareInvite(invite)
+        return ShareActionOutcome.Success("Đã gửi lời mời chia sẻ cho $targetEmail!")
+    }
+
+    suspend fun createOneHourShareCode(
+        db: StoreDatabaseEntity,
+        canSell: Boolean,
+        canSettings: Boolean,
+        canDatabase: Boolean
+    ): ShareActionOutcome {
+        val myEmail = getLoggedInEmail().trim().lowercase()
+        if (db.spreadsheetId.isBlank()) {
+            return ShareActionOutcome.Failure("Cửa hàng này chưa có file Google Sheet trên Gmail!")
+        }
+        if (!canSell && !canSettings && !canDatabase) {
+            return ShareActionOutcome.Failure("Vui lòng chọn ít nhất 1 quyền chia sẻ!")
+        }
+
+        when (val permRes = directSheetsClient.grantSpreadsheetPermission(myEmail, db.spreadsheetId, null)) {
+            is DirectSheetResult.NeedsConsent -> return ShareActionOutcome.NeedsConsent(permRes.intent)
+            is DirectSheetResult.Error -> return ShareActionOutcome.Failure(permRes.message)
+            is DirectSheetResult.DuplicateName -> return ShareActionOutcome.Failure(permRes.message)
+            is DirectSheetResult.Success -> Unit
+        }
+
+        val now = System.currentTimeMillis()
+        val expiresAt = now + 3_600_000L // Hiệu lực đúng 1 giờ
+        val shareId = "SHR_${UUID.randomUUID().toString().take(8).uppercase()}"
+        val shortCode = (100000..999999).random().toString()
+
+        val invite = StoreShareInviteEntity(
+            shareId = shareId,
+            spreadsheetId = db.spreadsheetId,
+            spreadsheetUrl = db.spreadsheetUrl,
+            dbName = db.dbName,
+            ownerEmail = myEmail,
+            targetEmail = "",
+            shareCode = shortCode,
+            canSell = canSell,
+            canSettings = canSettings,
+            canDatabase = canDatabase,
+            expiresAt = expiresAt,
+            status = "PENDING",
+            createdAt = now
+        )
+
+        when (val sheetRes = directSheetsClient.appendShareInviteToSheet(myEmail, db.spreadsheetId, invite)) {
+            is DirectSheetResult.NeedsConsent -> return ShareActionOutcome.NeedsConsent(sheetRes.intent)
+            is DirectSheetResult.Error -> return ShareActionOutcome.Failure(sheetRes.message)
+            is DirectSheetResult.DuplicateName -> return ShareActionOutcome.Failure(sheetRes.message)
+            is DirectSheetResult.Success -> Unit
+        }
+
+        dao.insertShareInvite(invite)
+
+        val fullCode = ShareCodeCodec.encode(
+            ShareCodePayload(
+                spreadsheetId = db.spreadsheetId,
+                shareId = shareId,
+                shortCode = shortCode,
+                dbName = db.dbName,
+                ownerEmail = myEmail,
+                canSell = canSell,
+                canSettings = canSettings,
+                canDatabase = canDatabase,
+                expiresAt = expiresAt
+            )
+        )
+        return ShareActionOutcome.Success(
+            message = "Đã tạo mã chia sẻ (hiệu lực 1 giờ)",
+            shareCode = fullCode
+        )
+    }
+
+    suspend fun refreshIncomingShareInvites(myEmail: String) {
+        if (myEmail.isBlank()) return
+        try {
+            val res = directSheetsClient.fetchIncomingSharedInvites(myEmail)
+            if (res is DirectSheetResult.Success && res.data.isNotEmpty()) {
+                val toInsert = res.data.filter { incoming ->
+                    val local = dao.getShareInviteById(incoming.shareId)
+                    local == null || local.status == "PENDING"
+                }
+                if (toInsert.isNotEmpty()) {
+                    dao.insertShareInvites(toInsert)
+                }
+            }
+        } catch (_: Exception) {
+        }
+    }
+
+    suspend fun joinStoreByShareCode(myEmail: String, rawCode: String): JoinStoreOutcome {
+        val cleanEmail = myEmail.trim().lowercase()
+        val payload = ShareCodeCodec.decode(rawCode)
+            ?: return JoinStoreOutcome.Failure("Mã chia sẻ không hợp lệ! Vui lòng kiểm tra lại.")
+
+        if (payload.expiresAt > 0L && System.currentTimeMillis() > payload.expiresAt) {
+            return JoinStoreOutcome.Failure("Mã chia sẻ đã hết hạn (quá 1 giờ)!")
+        }
+
+        when (
+            val verifyRes = directSheetsClient.verifyShareCodeOnSheet(
+                email = cleanEmail,
+                spreadsheetId = payload.spreadsheetId,
+                shareId = payload.shareId,
+                shortCode = payload.shortCode
+            )
+        ) {
+            is DirectSheetResult.NeedsConsent -> return JoinStoreOutcome.NeedsConsent(verifyRes.intent)
+            is DirectSheetResult.Error -> return JoinStoreOutcome.Failure(verifyRes.message)
+            is DirectSheetResult.DuplicateName -> return JoinStoreOutcome.Failure(verifyRes.message)
+            is DirectSheetResult.Success -> {
+                if (!verifyRes.data) {
+                    return JoinStoreOutcome.Failure("Mã chia sẻ đã hết hạn hoặc bị thu hồi!")
+                }
+            }
+        }
+
+        return completeJoiningSharedStore(
+            myEmail = cleanEmail,
+            spreadsheetId = payload.spreadsheetId,
+            spreadsheetUrl = "https://docs.google.com/spreadsheets/d/${payload.spreadsheetId}/edit",
+            dbName = payload.dbName,
+            ownerEmail = payload.ownerEmail,
+            canSell = payload.canSell,
+            canSettings = payload.canSettings,
+            canDatabase = payload.canDatabase,
+            shareId = payload.shareId
+        )
+    }
+
+    suspend fun acceptShareInvite(myEmail: String, invite: StoreShareInviteEntity): JoinStoreOutcome {
+        val cleanEmail = myEmail.trim().lowercase()
+        val outcome = completeJoiningSharedStore(
+            myEmail = cleanEmail,
+            spreadsheetId = invite.spreadsheetId,
+            spreadsheetUrl = invite.spreadsheetUrl.ifBlank { "https://docs.google.com/spreadsheets/d/${invite.spreadsheetId}/edit" },
+            dbName = invite.dbName,
+            ownerEmail = invite.ownerEmail,
+            canSell = invite.canSell,
+            canSettings = invite.canSettings,
+            canDatabase = invite.canDatabase,
+            shareId = invite.shareId
+        )
+        if (outcome is JoinStoreOutcome.Success) {
+            dao.updateShareInviteStatus(invite.shareId, "ACCEPTED")
+        }
+        return outcome
+    }
+
+    suspend fun declineShareInvite(myEmail: String, invite: StoreShareInviteEntity) {
+        dao.updateShareInviteStatus(invite.shareId, "DECLINED")
+        try {
+            directSheetsClient.updateShareInviteStatusInSheet(
+                email = myEmail.trim().lowercase(),
+                spreadsheetId = invite.spreadsheetId,
+                shareId = invite.shareId,
+                newStatus = "DECLINED"
+            )
+        } catch (_: Exception) {
+        }
+    }
+
+    private suspend fun completeJoiningSharedStore(
+        myEmail: String,
+        spreadsheetId: String,
+        spreadsheetUrl: String,
+        dbName: String,
+        ownerEmail: String,
+        canSell: Boolean,
+        canSettings: Boolean,
+        canDatabase: Boolean,
+        shareId: String
+    ): JoinStoreOutcome {
+        try {
+            directSheetsClient.updateShareInviteStatusInSheet(myEmail, spreadsheetId, shareId, "ACCEPTED")
+        } catch (_: Exception) {
+        }
+
+        val existingLocal = dao.getDatabasesByEmail(myEmail).firstOrNull { it.spreadsheetId == spreadsheetId }
+        val dbId = existingLocal?.dbId ?: "SHARED_${spreadsheetId.take(10)}_${myEmail.hashCode().toUInt()}"
+        val sharedDb = StoreDatabaseEntity(
+            dbId = dbId,
+            ownerEmail = myEmail,
+            dbName = dbName,
+            spreadsheetId = spreadsheetId,
+            spreadsheetUrl = spreadsheetUrl,
+            createdAt = existingLocal?.createdAt ?: System.currentTimeMillis(),
+            isOwner = existingLocal?.isOwner ?: false,
+            canSell = canSell,
+            canSettings = canSettings,
+            canDatabase = canDatabase,
+            sharedByEmail = ownerEmail
+        )
+        dao.insertDatabase(sharedDb)
+
+        return when (val pullRes = pullAllFromGoogleSheetsOutcome(dbId)) {
+            is SheetSyncOutcome.NeedsConsent -> JoinStoreOutcome.NeedsConsent(pullRes.intent)
+            is SheetSyncOutcome.Failure -> JoinStoreOutcome.Success(sharedDb, "Đã tham gia \"${sharedDb.dbName}\" (chờ đồng bộ dữ liệu)")
+            is SheetSyncOutcome.Success -> JoinStoreOutcome.Success(sharedDb, "Đã tham gia cửa hàng \"${sharedDb.dbName}\"!")
+        }
+    }
+
+    // --- 6. ĐỒNG BỘ GOOGLE SHEETS TỐI ƯU (1 THÁNG = 1 SHEET ĐƠN HÀNG) ---
+
+    /**
+     * Đồng bộ tối ưu ngay khi vừa tạo 1 đơn hàng mới:
+     * 1. Ghi nối thêm 1 dòng (`values:append`) vào sheet tháng `HoaDon_YYYY_MM`.
+     * 2. Đánh dấu đơn đã sync rồi chỉ đồng bộ bảng danh mục (Khách hàng, Thu Chi, Công nợ, Tồn kho).
+     */
+    suspend fun syncNewOrderIncremental(dbId: String, orderWithItems: OrderWithItems): SheetSyncOutcome {
+        val db = dao.getDatabaseById(dbId)
+        val authEmail = getLoggedInEmail().ifBlank { db?.ownerEmail.orEmpty() }
+
+        if (db != null && db.spreadsheetId.isNotBlank()) {
+            when (val appendRes = directSheetsClient.appendOrderToMonthlySheet(authEmail, db.spreadsheetId, orderWithItems)) {
+                is DirectSheetResult.NeedsConsent -> return SheetSyncOutcome.NeedsConsent(appendRes.intent)
+                is DirectSheetResult.DuplicateName -> return SheetSyncOutcome.Failure(appendRes.message)
+                is DirectSheetResult.Error -> return SheetSyncOutcome.Failure(appendRes.message)
+                is DirectSheetResult.Success -> {
+                    dao.markOrderSyncedById(orderWithItems.order.orderId)
+                }
+            }
+        }
+        return pushAllToGoogleSheetsOutcome(dbId)
+    }
+
     /**
      * ĐỒNG BỘ LÊN GOOGLE SHEETS THEO DATABASE ĐANG CHỌN (Ưu tiên Google Sheets API v4 trực tiếp)
      */
     suspend fun pushAllToGoogleSheetsOutcome(dbId: String): SheetSyncOutcome {
         val db = dao.getDatabaseById(dbId)
-        val email = db?.ownerEmail?.ifBlank { getLoggedInEmail() } ?: getLoggedInEmail()
+        val authEmail = getLoggedInEmail().ifBlank { db?.ownerEmail.orEmpty() }
 
         if (db != null && db.spreadsheetId.isNotBlank()) {
-            val res = directSheetsClient.pushStoreData(
-                email = email,
+            val allOrders = dao.getAllOrders(dbId)
+            val itemsByOrder = dao.getAllOrderItems(dbId).groupBy { it.orderId }
+            val allOrdersWithItems = allOrders.map { o ->
+                OrderWithItems(o, itemsByOrder[o.orderId].orEmpty())
+            }
+            val unsyncedOrders = allOrdersWithItems.filter { !it.order.isSynced }
+
+            val res = directSheetsClient.pushMasterAndRecentOrders(
+                email = authEmail,
                 spreadsheetId = db.spreadsheetId,
                 products = dao.getAllProducts(dbId),
                 productUnits = dao.getAllProductUnits(dbId),
                 customers = dao.getAllCustomers(dbId),
-                orders = dao.getAllOrders(dbId),
-                orderItems = dao.getAllOrderItems(dbId),
+                unsyncedOrders = unsyncedOrders,
+                allOrdersWithItems = allOrdersWithItems,
                 debtTransactions = dao.getAllDebtTransactions(dbId),
-                cashflowTransactions = dao.getAllCashflowTransactions(dbId)
+                cashflowTransactions = dao.getAllCashflowTransactions(dbId),
+                employees = dao.getAllEmployees(dbId),
+                attendanceRecords = dao.getAllAttendanceRecords(dbId)
             )
             return when (res) {
                 is DirectSheetResult.Success -> {
@@ -924,14 +1261,16 @@ class StoreRepository(
             val payload = SheetSyncPayload(
                 action = "pushAll",
                 dbId = dbId,
-                email = email,
+                email = authEmail,
                 products = dao.getAllProducts(dbId),
                 productUnits = dao.getAllProductUnits(dbId),
                 customers = dao.getAllCustomers(dbId),
                 orders = dao.getAllOrders(dbId),
                 orderItems = dao.getAllOrderItems(dbId),
                 debtTransactions = dao.getAllDebtTransactions(dbId),
-                cashflowTransactions = dao.getAllCashflowTransactions(dbId)
+                cashflowTransactions = dao.getAllCashflowTransactions(dbId),
+                employees = dao.getAllEmployees(dbId),
+                attendanceRecords = dao.getAllAttendanceRecords(dbId)
             )
             val response = api.postAction(url, payload)
             if (response.status == "success") {
@@ -959,10 +1298,10 @@ class StoreRepository(
      */
     suspend fun pullAllFromGoogleSheetsOutcome(dbId: String): SheetSyncOutcome {
         val db = dao.getDatabaseById(dbId)
-        val email = db?.ownerEmail?.ifBlank { getLoggedInEmail() } ?: getLoggedInEmail()
+        val authEmail = getLoggedInEmail().ifBlank { db?.ownerEmail.orEmpty() }
 
         if (db != null && db.spreadsheetId.isNotBlank()) {
-            return when (val res = directSheetsClient.pullStoreData(email, dbId, db.spreadsheetId)) {
+            return when (val res = directSheetsClient.pullStoreData(authEmail, dbId, db.spreadsheetId)) {
                 is DirectSheetResult.Success -> {
                     val d = res.data
                     persistPulledData(
@@ -973,7 +1312,9 @@ class StoreRepository(
                         orders = d.orders,
                         orderItems = d.orderItems,
                         debtTransactions = d.debtTransactions,
-                        cashflowTransactions = d.cashflowTransactions
+                        cashflowTransactions = d.cashflowTransactions,
+                        employees = d.employees,
+                        attendanceRecords = d.attendanceRecords
                     )
                     saveLastSyncTime(System.currentTimeMillis())
                     SheetSyncOutcome.Success("Đã tải dữ liệu từ Google Sheet!")
@@ -1000,7 +1341,9 @@ class StoreRepository(
                     orders = response.orders,
                     orderItems = response.orderItems,
                     debtTransactions = response.debtTransactions,
-                    cashflowTransactions = response.cashflowTransactions
+                    cashflowTransactions = response.cashflowTransactions,
+                    employees = response.employees,
+                    attendanceRecords = response.attendanceRecords
                 )
                 saveLastSyncTime(System.currentTimeMillis())
                 SheetSyncOutcome.Success("Đã tải dữ liệu từ Google Sheets!")
@@ -1028,7 +1371,9 @@ class StoreRepository(
         orders: List<OrderEntity>?,
         orderItems: List<OrderItemEntity>?,
         debtTransactions: List<DebtTransactionEntity>?,
-        cashflowTransactions: List<CashflowTransactionEntity>?
+        cashflowTransactions: List<CashflowTransactionEntity>?,
+        employees: List<EmployeeEntity>?,
+        attendanceRecords: List<AttendanceRecordEntity>?
     ) {
         products?.takeIf { it.isNotEmpty() }?.let { list ->
             dao.insertProducts(list.map { it.copy(dbId = dbId) })
@@ -1050,6 +1395,12 @@ class StoreRepository(
         }
         cashflowTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
             dao.insertCashflowTransactions(list.map { it.copy(dbId = dbId) })
+        }
+        employees?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertEmployees(list.map { it.copy(dbId = dbId) })
+        }
+        attendanceRecords?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertAttendanceRecords(list.map { it.copy(dbId = dbId) })
         }
     }
 }

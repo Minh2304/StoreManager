@@ -21,6 +21,7 @@ import androidx.compose.material.icons.filled.BarChart
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
+import androidx.compose.material.icons.filled.EventAvailable
 import androidx.compose.material.icons.filled.History
 import androidx.compose.material.icons.filled.Inventory2
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -28,6 +29,7 @@ import androidx.compose.material.icons.filled.MenuBook
 import androidx.compose.material.icons.filled.Notifications
 import androidx.compose.material.icons.filled.PointOfSale
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Share
 import androidx.compose.material.icons.filled.Storefront
 import androidx.compose.material.icons.filled.WarningAmber
 import androidx.compose.material3.Button
@@ -90,7 +92,13 @@ fun AfadaDashboardHeaderBanner(
     onClearAllNotifications: () -> Unit,
     onAutoUpdateClick: () -> Unit,
     onManageStoreClick: () -> Unit,
-    onNavigate: (String) -> Unit
+    onNavigate: (String) -> Unit,
+    isOwner: Boolean = true,
+    canSell: Boolean = true,
+    canSettings: Boolean = true,
+    canDatabase: Boolean = true,
+    onShareStoreClick: () -> Unit = {},
+    onAcceptShareInvite: (String) -> Unit = {}
 ) {
     var showStoreDropdown by remember { mutableStateOf(false) }
     var showNotificationDropdown by remember { mutableStateOf(false) }
@@ -172,8 +180,9 @@ fun AfadaDashboardHeaderBanner(
                             }
                             Text(
                                 text = ownerEmail,
-                                color = Color.White.copy(alpha = 0.85f),
-                                fontSize = 13.sp
+                                color = Color.White.copy(alpha = 0.82f),
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Normal
                             )
                         }
                     }
@@ -205,6 +214,29 @@ fun AfadaDashboardHeaderBanner(
                                 onManageStoreClick()
                             }
                         )
+                        if (isOwner) {
+                            DropdownMenuItem(
+                                text = {
+                                    Text(
+                                        text = "Chia sẻ cửa hàng",
+                                        fontSize = 15.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color(0xFF1A1C1E)
+                                    )
+                                },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Default.Share,
+                                        contentDescription = null,
+                                        tint = AfadaBluePrimary
+                                    )
+                                },
+                                onClick = {
+                                    showStoreDropdown = false
+                                    onShareStoreClick()
+                                }
+                            )
+                        }
                     }
                 }
 
@@ -245,66 +277,97 @@ fun AfadaDashboardHeaderBanner(
                             onAutoUpdateClick = {
                                 showNotificationDropdown = false
                                 onAutoUpdateClick()
+                            },
+                            onAcceptShareInvite = { shareId ->
+                                showNotificationDropdown = false
+                                onAcceptShareInvite(shareId)
                             }
                         )
                     }
 
-                    IconButton(
-                        onClick = { onNavigate("report") },
-                        modifier = Modifier.size(42.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Settings,
-                            contentDescription = "Cài đặt",
-                            tint = Color.White,
-                            modifier = Modifier.size(25.dp)
-                        )
+                    if (canSettings || canDatabase) {
+                        IconButton(
+                            onClick = { onNavigate("report") },
+                            modifier = Modifier.size(42.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Settings,
+                                contentDescription = "Cài đặt",
+                                tint = Color.White,
+                                modifier = Modifier.size(25.dp)
+                            )
+                        }
                     }
                 }
             }
 
             Spacer(modifier = Modifier.height(18.dp))
 
-            // Hàng 2: Thẻ nổi hiển thị 3 mục quan trọng nhất: Tạo đơn - Sổ công nợ - Lịch sử
+            // Hàng 2: Thẻ nổi hiển thị 3 mục quan trọng nhất: Tạo đơn - Sổ công nợ - Lịch sử (nếu được cấp quyền Bán hàng)
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color.White),
                 shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 6.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(vertical = 18.dp, horizontal = 12.dp),
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    PrimaryTopActionTile(
-                        title = "Tạo đơn",
-                        subtitle = "Bán hàng",
-                        icon = Icons.Default.PointOfSale,
-                        color = AfadaOrangeAccent,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onNavigate("pos") }
-                    )
+                if (canSell) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(vertical = 18.dp, horizontal = 12.dp),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        PrimaryTopActionTile(
+                            title = "Tạo đơn",
+                            subtitle = "",
+                            icon = Icons.Default.PointOfSale,
+                            color = AfadaOrangeAccent,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onNavigate("pos") }
+                        )
 
-                    PrimaryTopActionTile(
-                        title = "Sổ công nợ",
-                        subtitle = if (debtCustomerCount > 0) "$debtCustomerCount khách nợ" else "Khách nợ",
-                        icon = Icons.Default.MenuBook,
-                        color = AfadaRedDebt,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onNavigate("customer") }
-                    )
+                        PrimaryTopActionTile(
+                            title = "Sổ công nợ",
+                            subtitle = if (debtCustomerCount > 0) "$debtCustomerCount nợ" else "",
+                            icon = Icons.Default.MenuBook,
+                            color = AfadaRedDebt,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onNavigate("customer") }
+                        )
 
-                    PrimaryTopActionTile(
-                        title = "Lịch sử",
-                        subtitle = "$orderCount hóa đơn",
-                        icon = Icons.Default.History,
-                        color = AfadaBluePrimary,
-                        modifier = Modifier.weight(1f),
-                        onClick = { onNavigate("history") }
-                    )
+                        PrimaryTopActionTile(
+                            title = "Lịch sử",
+                            subtitle = if (orderCount > 0) "$orderCount đơn" else "",
+                            icon = Icons.Default.History,
+                            color = AfadaBluePrimary,
+                            modifier = Modifier.weight(1f),
+                            onClick = { onNavigate("history") }
+                        )
+                    }
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp),
+                        horizontalAlignment = Alignment.CenterHorizontally
+                    ) {
+                        Text(
+                            text = "Tài khoản chỉ được cấp quyền quản trị",
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AfadaBluePrimary,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = "Quyền Bán hàng chưa được bật. Bạn có thể mở Cài đặt hoặc Database ở biểu tượng bánh răng góc trên bên phải.",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Normal,
+                            color = Color.Gray,
+                            textAlign = TextAlign.Center
+                        )
+                    }
                 }
             }
         }
@@ -351,15 +414,17 @@ private fun PrimaryTopActionTile(
             textAlign = TextAlign.Center,
             maxLines = 1
         )
-        Spacer(modifier = Modifier.height(2.dp))
-        Text(
-            text = subtitle,
-            fontSize = 12.sp,
-            fontWeight = FontWeight.SemiBold,
-            color = color,
-            textAlign = TextAlign.Center,
-            maxLines = 1
-        )
+        if (subtitle.isNotBlank()) {
+            Spacer(modifier = Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Normal,
+                color = Color.Gray,
+                textAlign = TextAlign.Center,
+                maxLines = 1
+            )
+        }
     }
 }
 
@@ -391,9 +456,9 @@ fun TodayBusinessSummaryCard(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "Kinh doanh hôm nay • $todayOrderCount đơn",
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold,
+                    text = "Hôm nay • $todayOrderCount đơn",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
                     color = Color.Gray
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -407,8 +472,9 @@ fun TodayBusinessSummaryCard(
 
             Column(horizontalAlignment = Alignment.End) {
                 Text(
-                    text = "Thu - Chi hôm nay",
+                    text = "Thu - Chi",
                     fontSize = 12.sp,
+                    fontWeight = FontWeight.Normal,
                     color = Color.Gray
                 )
                 Spacer(modifier = Modifier.height(4.dp))
@@ -432,7 +498,7 @@ fun TodayBusinessSummaryCard(
 }
 
 /**
- * Module 2: Lưới quản lý Kho hàng, Báo cáo, Thu - Chi (và Nhập hàng khi bật trong Cài đặt)
+ * Module 2: Lưới quản lý Kho hàng, Báo cáo, Thu - Chi, Chấm công (và Nhập hàng khi bật trong Cài đặt)
  */
 @Composable
 fun AfadaQuickMenuGridCard(
@@ -448,41 +514,56 @@ fun AfadaQuickMenuGridCard(
         colors = CardDefaults.cardColors(containerColor = Color.White),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(vertical = 12.dp, horizontal = 8.dp)
+                .padding(vertical = 10.dp, horizontal = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            AfadaMenuIconTile(
-                title = "Kho hàng",
-                icon = Icons.Default.Inventory2,
-                color = AfadaGreenSuccess,
-                badgeText = "$productCount",
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate("inventory") }
-            )
-            AfadaMenuIconTile(
-                title = "Báo cáo",
-                icon = Icons.Default.BarChart,
-                color = AfadaBluePrimary,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate("business_report") }
-            )
-            AfadaMenuIconTile(
-                title = "Thu - Chi",
-                icon = Icons.Default.AccountBalanceWallet,
-                color = AfadaOrangeAccent,
-                modifier = Modifier.weight(1f),
-                onClick = { onNavigate("cashbook") }
-            )
-            if (manageStockEnabled) {
+            Row(modifier = Modifier.fillMaxWidth()) {
                 AfadaMenuIconTile(
-                    title = "Nhập hàng",
-                    icon = Icons.Default.AddBox,
-                    color = Color(0xFF00897B),
+                    title = "Kho hàng",
+                    icon = Icons.Default.Inventory2,
+                    color = AfadaGreenSuccess,
+                    badgeText = "$productCount",
                     modifier = Modifier.weight(1f),
                     onClick = { onNavigate("inventory") }
                 )
+                AfadaMenuIconTile(
+                    title = "Báo cáo",
+                    icon = Icons.Default.BarChart,
+                    color = AfadaBluePrimary,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onNavigate("business_report") }
+                )
+                AfadaMenuIconTile(
+                    title = "Thu - Chi",
+                    icon = Icons.Default.AccountBalanceWallet,
+                    color = AfadaOrangeAccent,
+                    modifier = Modifier.weight(1f),
+                    onClick = { onNavigate("cashbook") }
+                )
+            }
+            Row(modifier = Modifier.fillMaxWidth()) {
+                AfadaMenuIconTile(
+                    title = "Chấm công",
+                    icon = Icons.Default.EventAvailable,
+                    color = Color(0xFF7B1FA2),
+                    modifier = Modifier.weight(1f),
+                    onClick = { onNavigate("attendance") }
+                )
+                if (manageStockEnabled) {
+                    AfadaMenuIconTile(
+                        title = "Nhập hàng",
+                        icon = Icons.Default.AddBox,
+                        color = Color(0xFF00897B),
+                        modifier = Modifier.weight(1f),
+                        onClick = { onNavigate("inventory") }
+                    )
+                } else {
+                    Spacer(modifier = Modifier.weight(1f))
+                }
+                Spacer(modifier = Modifier.weight(1f))
             }
         }
     }
@@ -605,8 +686,8 @@ fun AfadaLowStockAlertCard(
                     Text(
                         text = "Còn: ${item.formattedStock()}",
                         color = AfadaRedDebt,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Normal
                     )
                 }
             }

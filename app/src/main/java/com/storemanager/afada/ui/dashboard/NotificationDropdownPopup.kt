@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.GroupAdd
 import androidx.compose.material.icons.filled.NotificationsNone
 import androidx.compose.material.icons.filled.SystemUpdate
 import androidx.compose.material3.Button
@@ -60,7 +61,8 @@ fun NotificationDropdownPopup(
     onDismissRequest: () -> Unit,
     onDismissItem: (String) -> Unit,
     onClearAll: () -> Unit,
-    onAutoUpdateClick: () -> Unit
+    onAutoUpdateClick: () -> Unit,
+    onAcceptShareInvite: (String) -> Unit = {}
 ) {
     DropdownMenu(
         expanded = expanded,
@@ -227,6 +229,31 @@ fun NotificationDropdownPopup(
                                                     Spacer(modifier = Modifier.width(6.dp))
                                                     Text(
                                                         text = "Cập nhật",
+                                                        fontSize = 13.sp,
+                                                        fontWeight = FontWeight.ExtraBold
+                                                    )
+                                                }
+                                            }
+
+                                            item.shareInviteId?.let { shareId ->
+                                                Spacer(modifier = Modifier.height(4.dp))
+                                                Button(
+                                                    onClick = { onAcceptShareInvite(shareId) },
+                                                    colors = ButtonDefaults.buttonColors(containerColor = AfadaBluePrimary),
+                                                    shape = RoundedCornerShape(8.dp),
+                                                    modifier = Modifier
+                                                        .fillMaxWidth()
+                                                        .height(38.dp),
+                                                    contentPadding = PaddingValues(0.dp)
+                                                ) {
+                                                    Icon(
+                                                        imageVector = Icons.Default.GroupAdd,
+                                                        contentDescription = null,
+                                                        modifier = Modifier.size(16.dp)
+                                                    )
+                                                    Spacer(modifier = Modifier.width(6.dp))
+                                                    Text(
+                                                        text = "Tham gia ngay",
                                                         fontSize = 13.sp,
                                                         fontWeight = FontWeight.ExtraBold
                                                     )
