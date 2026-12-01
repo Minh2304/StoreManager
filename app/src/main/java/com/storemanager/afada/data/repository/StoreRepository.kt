@@ -1,6 +1,7 @@
 package com.storemanager.afada.data.repository
 
 import android.content.Context
+import android.content.Intent
 import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
@@ -14,11 +15,30 @@ import com.storemanager.afada.data.local.SeedData
 import com.storemanager.afada.data.local.StoreDao
 import com.storemanager.afada.data.local.StoreDatabaseEntity
 import com.storemanager.afada.data.local.UserAccountEntity
+import com.storemanager.afada.data.remote.DirectGoogleSheetsClient
+import com.storemanager.afada.data.remote.DirectSheetResult
 import com.storemanager.afada.data.remote.GoogleSheetsApi
 import com.storemanager.afada.data.remote.RemoteAppVersionDto
 import com.storemanager.afada.data.remote.SheetSyncPayload
 import kotlinx.coroutines.flow.Flow
 import java.util.UUID
+
+sealed class CreateStoreOutcome {
+    data class Success(
+        val db: StoreDatabaseEntity,
+        val syncedToSheet: Boolean,
+        val note: String? = null
+    ) : CreateStoreOutcome()
+
+    data class NeedsConsent(val intent: Intent) : CreateStoreOutcome()
+    data class Failure(val message: String) : CreateStoreOutcome()
+}
+
+sealed class SheetSyncOutcome {
+    data class Success(val message: String) : SheetSyncOutcome()
+    data class NeedsConsent(val intent: Intent) : SheetSyncOutcome()
+    data class Failure(val message: String) : SheetSyncOutcome()
+}
 
 data class CartItem(
     val product: ProductEntity,
@@ -35,6 +55,7 @@ class StoreRepository(
     private val api: GoogleSheetsApi,
     context: Context
 ) {
+    private val directSheetsClient = DirectGoogleSheetsClient(context.applicationContext)
     private val prefs = context.getSharedPreferences("afada_prefs", Context.MODE_PRIVATE)
     private val localOtpStore = mutableMapOf<String, String>()
 
@@ -104,8 +125,8 @@ class StoreRepository(
 
     // --- KIỂM TRA BẢN CẬP NHẬT TỪ XA TRÊN NHÁNH GIT RELEASE ---
     companion object {
-        const val CURRENT_VERSION_CODE = 3
-        const val CURRENT_VERSION_NAME = "1.1.0"
+        const val CURRENT_VERSION_CODE = 4
+        const val CURRENT_VERSION_NAME = "1.2.0"
         const val GIT_REPO_URL = "https://github.com/Minh2304/StoreManager"
         const val GIT_RELEASE_BRANCH = "release"
         const val GIT_VERSION_JSON_URL = "https://raw.githubusercontent.com/Minh2304/StoreManager/release/version.json"
@@ -390,11 +411,25 @@ class StoreRepository(
     // --- 2. QUẢN LÝ DANH SÁCH DATABASE (CỬA HÀNG) TRÊN GMAIL ---
 
     /**
-     * Tải danh sách Database của Gmail từ Google Sheets về máy
+     * Tải danh sách Database của Gmail từ Google Drive / Apps Script về máy
      */
     suspend fun refreshDatabasesFromCloud(email: String) {
+        if (email.isBlank()) return
+        try {
+            val cloudResult = directSheetsClient.listAppSpreadsheets(email)
+            if (cloudResult is DirectSheetResult.Success && cloudResult.data.isNotEmpty()) {
+                val localDbs = dao.getDatabasesByEmail(email)
+                val existingSheetIds = localDbs.mapNotNull { it.spreadsheetId.takeIf { id -> id.isNotBlank() } }.toSet()
+                val missing = cloudResult.data.filter { it.spreadsheetId !in existingSheetIds }
+                if (missing.isNotEmpty()) {
+                    dao.insertDatabases(missing)
+                }
+            }
+        } catch (_: Exception) {
+        }
+
         val webUrl = getWebAppUrl()
-        if (webUrl.isBlank() || email.isBlank()) return
+        if (webUrl.isBlank()) return
         try {
             val listUrl = if (webUrl.contains("?")) "$webUrl&action=listDbs&email=$email" else "$webUrl?action=listDbs&email=$email"
             val res = api.pullAll(listUrl)
@@ -406,65 +441,129 @@ class StoreRepository(
     }
 
     /**
-     * Tạo Database mới khi người dùng bấm nút (+):
-     * 1. Đặt tên cho Database
-     * 2. Khởi tạo bộ dữ liệu mẫu Bia - Rượu - Nước ngọt
-     * 3. Tự động tạo file Google Sheet trên Gmail của người dùng và đẩy dữ liệu lên
+     * Tạo Database mới khi người dùng bấm Thêm cửa hàng:
+     * 1. Gọi trực tiếp Google Sheets API v4 tạo 1 file Google Sheet mới trên Gmail của người dùng.
+     * 2. Khởi tạo bộ dữ liệu mẫu Bia - Rượu - Nước ngọt và đồng bộ ngay lên Sheet vừa tạo.
+     * 3. Gắn chính xác link Google Sheet thật (`https://docs.google.com/spreadsheets/d/...`) vào Database.
      */
-    suspend fun createNewStoreDatabase(email: String, dbNameInput: String): Result<StoreDatabaseEntity> {
+    suspend fun createNewStoreDatabase(email: String, dbNameInput: String): CreateStoreOutcome {
         val cleanName = dbNameInput.trim()
         if (cleanName.isBlank()) {
-            return Result.failure(IllegalArgumentException("Vui lòng nhập tên cửa hàng / dữ liệu!"))
+            return CreateStoreOutcome.Failure("Vui lòng nhập tên cửa hàng / dữ liệu!")
         }
 
         val now = System.currentTimeMillis()
         val dbId = "DB_${now % 100000000}"
-        var newDb = StoreDatabaseEntity(
-            dbId = dbId,
-            ownerEmail = email.lowercase(),
-            dbName = cleanName,
-            spreadsheetId = "",
-            spreadsheetUrl = "https://docs.google.com/spreadsheets/u/0/?q=${ cleanName.replace(" ", "%20") }",
-            createdAt = now
-        )
+        val cleanEmail = email.trim().lowercase()
 
-        val webUrl = getWebAppUrl()
-        if (webUrl.isNotBlank()) {
-            try {
-                val res = api.postAction(
-                    webUrl,
-                    SheetSyncPayload(
-                        action = "createDb",
-                        dbId = dbId,
-                        email = email.lowercase(),
-                        dbName = cleanName
-                    )
-                )
-                if (res.status == "success" && res.database != null) {
-                    newDb = res.database
+        val localDbs = dao.getDatabasesByEmail(cleanEmail)
+        if (localDbs.any { it.dbName.trim().equals(cleanName, ignoreCase = true) }) {
+            return CreateStoreOutcome.Failure("Cửa hàng \"$cleanName\" đã tồn tại! Vui lòng đổi tên khác.")
+        }
+
+        var spreadsheetId = ""
+        var spreadsheetUrl = ""
+        var creationNote: String? = null
+
+        when (val sheetRes = directSheetsClient.createSpreadsheet(cleanEmail, cleanName)) {
+            is DirectSheetResult.NeedsConsent -> {
+                return CreateStoreOutcome.NeedsConsent(sheetRes.intent)
+            }
+            is DirectSheetResult.DuplicateName -> {
+                return CreateStoreOutcome.Failure(sheetRes.message)
+            }
+            is DirectSheetResult.Success -> {
+                spreadsheetId = sheetRes.data.spreadsheetId
+                spreadsheetUrl = sheetRes.data.spreadsheetUrl
+            }
+            is DirectSheetResult.Error -> {
+                creationNote = sheetRes.message
+                val webUrl = getWebAppUrl()
+                if (webUrl.isNotBlank()) {
+                    try {
+                        val res = api.postAction(
+                            webUrl,
+                            SheetSyncPayload(
+                                action = "createDb",
+                                dbId = dbId,
+                                email = cleanEmail,
+                                dbName = cleanName
+                            )
+                        )
+                        if (res.status == "success" && res.database != null) {
+                            spreadsheetId = res.database.spreadsheetId
+                            spreadsheetUrl = res.database.spreadsheetUrl
+                            creationNote = null
+                        }
+                    } catch (_: Exception) {
+                    }
                 }
-            } catch (_: Exception) {
             }
         }
+
+        val newDb = StoreDatabaseEntity(
+            dbId = dbId,
+            ownerEmail = cleanEmail,
+            dbName = cleanName,
+            spreadsheetId = spreadsheetId,
+            spreadsheetUrl = spreadsheetUrl,
+            createdAt = now
+        )
 
         dao.insertDatabase(newDb)
         loadSampleBeverageData(dbId)
 
-        // Nếu có kết nối Google Sheets, đẩy luôn dữ liệu khởi tạo lên file Sheet vừa tạo trên Gmail
-        if (webUrl.isNotBlank()) {
-            try {
-                pushAllToGoogleSheets(dbId)
-            } catch (_: Exception) {
+        var syncedToSheet = false
+        if (spreadsheetId.isNotBlank() || getWebAppUrl().isNotBlank()) {
+            when (val pushRes = pushAllToGoogleSheetsOutcome(dbId)) {
+                is SheetSyncOutcome.Success -> syncedToSheet = true
+                is SheetSyncOutcome.Failure -> if (creationNote.isNullOrBlank()) creationNote = pushRes.message
+                is SheetSyncOutcome.NeedsConsent -> Unit
             }
         }
 
-        return Result.success(newDb)
+        return CreateStoreOutcome.Success(
+            db = newDb,
+            syncedToSheet = syncedToSheet,
+            note = creationNote
+        )
+    }
+
+    /**
+     * Tạo và gắn file Google Sheet thật cho cửa hàng đã tạo trước đó nhưng chưa có link Sheet.
+     */
+    suspend fun createAndLinkSheetForExistingStore(email: String, dbId: String): CreateStoreOutcome {
+        val existing = dao.getDatabaseById(dbId)
+            ?: return CreateStoreOutcome.Failure("Không tìm thấy cửa hàng!")
+        val cleanEmail = email.trim().lowercase().ifBlank { existing.ownerEmail }
+
+        return when (val sheetRes = directSheetsClient.createSpreadsheet(cleanEmail, existing.dbName)) {
+            is DirectSheetResult.NeedsConsent -> CreateStoreOutcome.NeedsConsent(sheetRes.intent)
+            is DirectSheetResult.DuplicateName -> CreateStoreOutcome.Failure(sheetRes.message)
+            is DirectSheetResult.Error -> CreateStoreOutcome.Failure(sheetRes.message)
+            is DirectSheetResult.Success -> {
+                val updated = existing.copy(
+                    spreadsheetId = sheetRes.data.spreadsheetId,
+                    spreadsheetUrl = sheetRes.data.spreadsheetUrl
+                )
+                dao.updateDatabaseSpreadsheet(dbId, updated.spreadsheetId, updated.spreadsheetUrl)
+                if (getCurrentDbId() == dbId) {
+                    saveCurrentDb(dbId, updated.dbName, updated.spreadsheetUrl)
+                }
+                val pushRes = pushAllToGoogleSheetsOutcome(dbId)
+                CreateStoreOutcome.Success(
+                    db = updated,
+                    syncedToSheet = pushRes is SheetSyncOutcome.Success,
+                    note = (pushRes as? SheetSyncOutcome.Failure)?.message
+                )
+            }
+        }
     }
 
     /**
      * Xóa Cửa hàng (Database) khi người dùng nhấn giữ và nhập đúng mật khẩu đăng nhập:
-     * 1. Kiểm tra mật khẩu của tài khoản Gmail đang đăng nhập.
-     * 2. Nếu đúng: Xóa trên Google Sheets (chuyển file Sheet vào thùng rác) + Xóa toàn bộ dữ liệu cửa hàng trong SQLite.
+     * 1. Kiểm tra mật khẩu của tài khoản đang đăng nhập.
+     * 2. Nếu đúng: Chuyển file Sheet trên Google Drive vào thùng rác + Xóa toàn bộ dữ liệu cửa hàng trong SQLite.
      * 3. Nếu sai: Báo lỗi "Mật khẩu đăng nhập không đúng!" và không cho xóa.
      */
     suspend fun deleteStoreDatabaseWithPassword(
@@ -482,6 +581,13 @@ class StoreRepository(
         val localAcc = dao.getAccountByEmail(email)
         if (localAcc != null && localAcc.password != password) {
             return Result.failure(IllegalArgumentException("Mật khẩu đăng nhập không đúng!"))
+        }
+
+        if (db.spreadsheetId.isNotBlank()) {
+            try {
+                directSheetsClient.trashSpreadsheet(email, db.spreadsheetId)
+            } catch (_: Exception) {
+            }
         }
 
         val webUrl = getWebAppUrl()
@@ -514,29 +620,32 @@ class StoreRepository(
         dao.deleteDatabaseById(db.dbId)
 
         if (getCurrentDbId() == db.dbId) {
-            saveCurrentDb("", "")
+            saveCurrentDb("", "", "")
         }
 
         return Result.success("Đã xóa cửa hàng \"${db.dbName}\"!")
     }
 
     /**
-     * Chọn 1 Database trong danh sách để bắt đầu bán hàng (tự động gắn link Google Sheet của cửa hàng đó)
+     * Chọn 1 Database trong danh sách để bắt đầu bán hàng (tự động gắn đúng link Google Sheet thật của cửa hàng)
      */
     suspend fun selectDatabase(db: StoreDatabaseEntity) {
-        val sheetUrl = db.spreadsheetUrl.ifBlank {
-            "https://docs.google.com/spreadsheets/u/0/?q=${db.dbName.replace(" ", "%20")}"
-        }
-        saveCurrentDb(db.dbId, db.dbName, sheetUrl)
-        if (dao.getProductCount(db.dbId) == 0) {
-            val webUrl = getWebAppUrl()
+        val latestDb = dao.getDatabaseById(db.dbId) ?: db
+        val realSheetUrl = latestDb.spreadsheetUrl
+            .takeIf { it.startsWith("https://docs.google.com/spreadsheets/") }
+            ?: ""
+        saveCurrentDb(latestDb.dbId, latestDb.dbName, realSheetUrl)
+        if (dao.getProductCount(latestDb.dbId) == 0) {
             var pulled = false
-            if (webUrl.isNotBlank()) {
-                val pullRes = pullAllFromGoogleSheets(db.dbId)
-                pulled = pullRes.isSuccess && dao.getProductCount(db.dbId) > 0
+            if (latestDb.spreadsheetId.isNotBlank() || getWebAppUrl().isNotBlank()) {
+                val pullOutcome = pullAllFromGoogleSheetsOutcome(latestDb.dbId)
+                pulled = pullOutcome is SheetSyncOutcome.Success && dao.getProductCount(latestDb.dbId) > 0
             }
             if (!pulled) {
-                loadSampleBeverageData(db.dbId)
+                loadSampleBeverageData(latestDb.dbId)
+                if (latestDb.spreadsheetId.isNotBlank()) {
+                    pushAllToGoogleSheetsOutcome(latestDb.dbId)
+                }
             }
         }
     }
@@ -777,18 +886,45 @@ class StoreRepository(
     }
 
     /**
-     * ĐỒNG BỘ LÊN GOOGLE SHEETS THEO DATABASE ĐANG CHỌN
+     * ĐỒNG BỘ LÊN GOOGLE SHEETS THEO DATABASE ĐANG CHỌN (Ưu tiên Google Sheets API v4 trực tiếp)
      */
-    suspend fun pushAllToGoogleSheets(dbId: String): Result<String> {
+    suspend fun pushAllToGoogleSheetsOutcome(dbId: String): SheetSyncOutcome {
+        val db = dao.getDatabaseById(dbId)
+        val email = db?.ownerEmail?.ifBlank { getLoggedInEmail() } ?: getLoggedInEmail()
+
+        if (db != null && db.spreadsheetId.isNotBlank()) {
+            val res = directSheetsClient.pushStoreData(
+                email = email,
+                spreadsheetId = db.spreadsheetId,
+                products = dao.getAllProducts(dbId),
+                productUnits = dao.getAllProductUnits(dbId),
+                customers = dao.getAllCustomers(dbId),
+                orders = dao.getAllOrders(dbId),
+                orderItems = dao.getAllOrderItems(dbId),
+                debtTransactions = dao.getAllDebtTransactions(dbId),
+                cashflowTransactions = dao.getAllCashflowTransactions(dbId)
+            )
+            return when (res) {
+                is DirectSheetResult.Success -> {
+                    dao.markAllOrdersSynced(dbId)
+                    saveLastSyncTime(System.currentTimeMillis())
+                    SheetSyncOutcome.Success("Đã đồng bộ lên Google Sheet!")
+                }
+                is DirectSheetResult.NeedsConsent -> SheetSyncOutcome.NeedsConsent(res.intent)
+                is DirectSheetResult.DuplicateName -> SheetSyncOutcome.Failure(res.message)
+                is DirectSheetResult.Error -> SheetSyncOutcome.Failure(res.message)
+            }
+        }
+
         val url = getWebAppUrl()
         if (url.isBlank()) {
-            return Result.failure(IllegalStateException("Chưa gắn link Google Sheets!"))
+            return SheetSyncOutcome.Failure("Cửa hàng chưa liên kết Google Sheet trên Gmail")
         }
         return try {
             val payload = SheetSyncPayload(
                 action = "pushAll",
                 dbId = dbId,
-                email = getLoggedInEmail(),
+                email = email,
                 products = dao.getAllProducts(dbId),
                 productUnits = dao.getAllProductUnits(dbId),
                 customers = dao.getAllCustomers(dbId),
@@ -801,55 +937,119 @@ class StoreRepository(
             if (response.status == "success") {
                 dao.markAllOrdersSynced(dbId)
                 saveLastSyncTime(System.currentTimeMillis())
-                Result.success(response.message ?: "Đã lưu lên Google Sheets!")
+                SheetSyncOutcome.Success(response.message ?: "Đã lưu lên Google Sheets!")
             } else {
-                Result.failure(RuntimeException(response.message ?: "Lỗi Google Sheets"))
+                SheetSyncOutcome.Failure(response.message ?: "Lỗi Google Sheets")
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            SheetSyncOutcome.Failure(e.message ?: "Không kết nối được Google Sheets")
+        }
+    }
+
+    suspend fun pushAllToGoogleSheets(dbId: String): Result<String> {
+        return when (val outcome = pushAllToGoogleSheetsOutcome(dbId)) {
+            is SheetSyncOutcome.Success -> Result.success(outcome.message)
+            is SheetSyncOutcome.NeedsConsent -> Result.failure(IllegalStateException("Cần cấp quyền truy cập Google Sheets"))
+            is SheetSyncOutcome.Failure -> Result.failure(RuntimeException(outcome.message))
         }
     }
 
     /**
-     * TẢI DỮ LIỆU TỪ GOOGLE SHEETS VỀ DATABASE ĐANG CHỌN
+     * TẢI DỮ LIỆU TỪ GOOGLE SHEETS VỀ DATABASE ĐANG CHỌN (Ưu tiên Google Sheets API v4 trực tiếp)
      */
-    suspend fun pullAllFromGoogleSheets(dbId: String): Result<String> {
+    suspend fun pullAllFromGoogleSheetsOutcome(dbId: String): SheetSyncOutcome {
+        val db = dao.getDatabaseById(dbId)
+        val email = db?.ownerEmail?.ifBlank { getLoggedInEmail() } ?: getLoggedInEmail()
+
+        if (db != null && db.spreadsheetId.isNotBlank()) {
+            return when (val res = directSheetsClient.pullStoreData(email, dbId, db.spreadsheetId)) {
+                is DirectSheetResult.Success -> {
+                    val d = res.data
+                    persistPulledData(
+                        dbId = dbId,
+                        products = d.products,
+                        productUnits = d.productUnits,
+                        customers = d.customers,
+                        orders = d.orders,
+                        orderItems = d.orderItems,
+                        debtTransactions = d.debtTransactions,
+                        cashflowTransactions = d.cashflowTransactions
+                    )
+                    saveLastSyncTime(System.currentTimeMillis())
+                    SheetSyncOutcome.Success("Đã tải dữ liệu từ Google Sheet!")
+                }
+                is DirectSheetResult.NeedsConsent -> SheetSyncOutcome.NeedsConsent(res.intent)
+                is DirectSheetResult.DuplicateName -> SheetSyncOutcome.Failure(res.message)
+                is DirectSheetResult.Error -> SheetSyncOutcome.Failure(res.message)
+            }
+        }
+
         val url = getWebAppUrl()
         if (url.isBlank()) {
-            return Result.failure(IllegalStateException("Chưa gắn link Google Sheets!"))
+            return SheetSyncOutcome.Failure("Cửa hàng chưa liên kết Google Sheet trên Gmail")
         }
         return try {
             val pullUrl = if (url.contains("?")) "$url&action=pullAll&dbId=$dbId" else "$url?action=pullAll&dbId=$dbId"
             val response = api.pullAll(pullUrl)
             if (response.status == "success") {
-                response.products?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertProducts(list.map { it.copy(dbId = dbId) })
-                }
-                response.productUnits?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertProductUnits(list.map { it.copy(dbId = dbId) })
-                }
-                response.customers?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertCustomers(list.map { it.copy(dbId = dbId) })
-                }
-                response.orders?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertOrders(list.map { it.copy(dbId = dbId) })
-                }
-                response.orderItems?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertOrderItems(list.map { it.copy(dbId = dbId) })
-                }
-                response.debtTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertDebtTransactions(list.map { it.copy(dbId = dbId) })
-                }
-                response.cashflowTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
-                    dao.insertCashflowTransactions(list.map { it.copy(dbId = dbId) })
-                }
+                persistPulledData(
+                    dbId = dbId,
+                    products = response.products,
+                    productUnits = response.productUnits,
+                    customers = response.customers,
+                    orders = response.orders,
+                    orderItems = response.orderItems,
+                    debtTransactions = response.debtTransactions,
+                    cashflowTransactions = response.cashflowTransactions
+                )
                 saveLastSyncTime(System.currentTimeMillis())
-                Result.success("Đã tải dữ liệu từ Google Sheets!")
+                SheetSyncOutcome.Success("Đã tải dữ liệu từ Google Sheets!")
             } else {
-                Result.failure(RuntimeException(response.message ?: "Không đọc được Google Sheets"))
+                SheetSyncOutcome.Failure(response.message ?: "Không đọc được Google Sheets")
             }
         } catch (e: Exception) {
-            Result.failure(e)
+            SheetSyncOutcome.Failure(e.message ?: "Không đọc được Google Sheets")
+        }
+    }
+
+    suspend fun pullAllFromGoogleSheets(dbId: String): Result<String> {
+        return when (val outcome = pullAllFromGoogleSheetsOutcome(dbId)) {
+            is SheetSyncOutcome.Success -> Result.success(outcome.message)
+            is SheetSyncOutcome.NeedsConsent -> Result.failure(IllegalStateException("Cần cấp quyền truy cập Google Sheets"))
+            is SheetSyncOutcome.Failure -> Result.failure(RuntimeException(outcome.message))
+        }
+    }
+
+    private suspend fun persistPulledData(
+        dbId: String,
+        products: List<ProductEntity>?,
+        productUnits: List<ProductUnitEntity>?,
+        customers: List<CustomerEntity>?,
+        orders: List<OrderEntity>?,
+        orderItems: List<OrderItemEntity>?,
+        debtTransactions: List<DebtTransactionEntity>?,
+        cashflowTransactions: List<CashflowTransactionEntity>?
+    ) {
+        products?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertProducts(list.map { it.copy(dbId = dbId) })
+        }
+        productUnits?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertProductUnits(list.map { it.copy(dbId = dbId) })
+        }
+        customers?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertCustomers(list.map { it.copy(dbId = dbId) })
+        }
+        orders?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertOrders(list.map { it.copy(dbId = dbId) })
+        }
+        orderItems?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertOrderItems(list.map { it.copy(dbId = dbId) })
+        }
+        debtTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertDebtTransactions(list.map { it.copy(dbId = dbId) })
+        }
+        cashflowTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
+            dao.insertCashflowTransactions(list.map { it.copy(dbId = dbId) })
         }
     }
 }

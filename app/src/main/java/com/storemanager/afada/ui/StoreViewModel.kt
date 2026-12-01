@@ -21,6 +21,8 @@ import com.storemanager.afada.data.local.ProductUnitEntity
 import com.storemanager.afada.data.local.ProductWithUnits
 import com.storemanager.afada.data.local.StoreDatabaseEntity
 import com.storemanager.afada.data.repository.CartItem
+import com.storemanager.afada.data.repository.CreateStoreOutcome
+import com.storemanager.afada.data.repository.SheetSyncOutcome
 import com.storemanager.afada.data.repository.StoreRepository
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -214,10 +216,44 @@ class StoreViewModel(
     private val _syncState = MutableStateFlow(
         SyncStatusState(
             webAppUrl = repository.getWebAppUrl(),
+            isError = repository.getCurrentDbId().isNotBlank() &&
+                !repository.getCurrentDbSpreadsheetUrl().startsWith("https://docs.google.com/spreadsheets/") &&
+                repository.getWebAppUrl().isBlank(),
             lastSyncTime = repository.getLastSyncTime()
         )
     )
     val syncState: StateFlow<SyncStatusState> = _syncState.asStateFlow()
+
+    private val _pendingGoogleConsentIntent = MutableStateFlow<Intent?>(null)
+    val pendingGoogleConsentIntent: StateFlow<Intent?> = _pendingGoogleConsentIntent.asStateFlow()
+    private var pendingRetryAction: (() -> Unit)? = null
+
+    fun consumePendingConsentIntent() {
+        _pendingGoogleConsentIntent.value = null
+    }
+
+    fun onGoogleConsentResult(granted: Boolean) {
+        val retry = pendingRetryAction
+        pendingRetryAction = null
+        if (granted) {
+            retry?.invoke()
+        } else {
+            _authState.update {
+                it.copy(
+                    isLoading = false,
+                    message = "Chưa cấp quyền Google Drive/Sheets. Dữ liệu vẫn được lưu trên máy.",
+                    isError = true
+                )
+            }
+            _syncState.update {
+                it.copy(
+                    isSyncing = false,
+                    isError = true,
+                    statusMessage = "Chưa cấp quyền truy cập Google Sheets trên Gmail"
+                )
+            }
+        }
+    }
 
     init {
         val savedEmail = repository.getLoggedInEmail()
@@ -566,28 +602,108 @@ class StoreViewModel(
     }
 
     // --- 2. CHỌN HOẶC TẠO DATABASE MỚI TRÊN GMAIL ---
-    fun createNewDatabase(dbName: String, onCreated: (StoreDatabaseEntity) -> Unit = {}) {
+    fun createNewDatabase(
+        dbName: String,
+        onCreated: (StoreDatabaseEntity) -> Unit = {},
+        onError: (String) -> Unit = {}
+    ) {
         val email = _authState.value.loggedInEmail
         if (email.isBlank()) return
         viewModelScope.launch {
             _authState.update { it.copy(isLoading = true, message = null, isError = false) }
-            val res = repository.createNewStoreDatabase(email, dbName)
-            res.onSuccess { newDb ->
-                _authState.update {
-                    it.copy(
-                        isLoading = false,
-                        message = "Đã tự động tạo Sheet '${newDb.dbName}' trên Gmail!",
-                        isError = false
-                    )
+            when (val outcome = repository.createNewStoreDatabase(email, dbName)) {
+                is CreateStoreOutcome.NeedsConsent -> {
+                    pendingRetryAction = { createNewDatabase(dbName, onCreated, onError) }
+                    _pendingGoogleConsentIntent.value = outcome.intent
+                    _authState.update { it.copy(isLoading = false) }
                 }
-                onCreated(newDb)
-            }.onFailure { err ->
-                _authState.update {
-                    it.copy(
-                        isLoading = false,
-                        message = err.message ?: "Không tạo được dữ liệu",
-                        isError = true
-                    )
+                is CreateStoreOutcome.Success -> {
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            message = if (outcome.syncedToSheet) {
+                                "Đã tự động tạo Google Sheet '${outcome.db.dbName}' trên Gmail!"
+                            } else {
+                                "Đã tạo cửa hàng '${outcome.db.dbName}' trên máy"
+                            },
+                            isError = false
+                        )
+                    }
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            isError = !outcome.syncedToSheet,
+                            statusMessage = if (outcome.syncedToSheet) {
+                                "Đã liên kết & đồng bộ Google Sheet"
+                            } else {
+                                outcome.note ?: "Chưa liên kết được Google Sheet"
+                            },
+                            lastSyncTime = if (outcome.syncedToSheet) repository.getLastSyncTime() else it.lastSyncTime
+                        )
+                    }
+                    onCreated(outcome.db)
+                }
+                is CreateStoreOutcome.Failure -> {
+                    _authState.update {
+                        it.copy(
+                            isLoading = false,
+                            message = outcome.message,
+                            isError = true
+                        )
+                    }
+                    onError(outcome.message)
+                }
+            }
+        }
+    }
+
+    fun createAndLinkSheetForCurrentStore() {
+        val dbId = _activeDbId.value
+        val email = _authState.value.loggedInEmail
+        if (dbId.isBlank() || email.isBlank()) return
+        viewModelScope.launch {
+            _syncState.update {
+                it.copy(
+                    isSyncing = true,
+                    statusMessage = "Đang tạo Google Sheet trong Gmail...",
+                    isError = false
+                )
+            }
+            when (val outcome = repository.createAndLinkSheetForExistingStore(email, dbId)) {
+                is CreateStoreOutcome.NeedsConsent -> {
+                    pendingRetryAction = { createAndLinkSheetForCurrentStore() }
+                    _pendingGoogleConsentIntent.value = outcome.intent
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = "Đang chờ cấp quyền Google Drive/Sheets...",
+                            isError = false
+                        )
+                    }
+                }
+                is CreateStoreOutcome.Success -> {
+                    _authState.update { it.copy(currentDbSpreadsheetUrl = outcome.db.spreadsheetUrl) }
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            isError = !outcome.syncedToSheet,
+                            statusMessage = if (outcome.syncedToSheet) {
+                                "Đã tạo & đồng bộ lên Google Sheet!"
+                            } else {
+                                outcome.note ?: "Đã tạo Sheet nhưng chưa đồng bộ xong"
+                            },
+                            lastSyncTime = if (outcome.syncedToSheet) repository.getLastSyncTime() else it.lastSyncTime
+                        )
+                    }
+                }
+                is CreateStoreOutcome.Failure -> {
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            isError = true,
+                            statusMessage = outcome.message
+                        )
+                    }
                 }
             }
         }
@@ -640,6 +756,8 @@ class StoreViewModel(
             _authState.update { it.copy(isLoading = true) }
             repository.selectDatabase(db)
             val resolvedSheetUrl = repository.getCurrentDbSpreadsheetUrl()
+            val hasSheetLink = resolvedSheetUrl.startsWith("https://docs.google.com/spreadsheets/") ||
+                repository.getWebAppUrl().isNotBlank()
             _activeDbId.value = db.dbId
             _posState.value = PosUiState()
             _authState.update {
@@ -650,7 +768,18 @@ class StoreViewModel(
                     isLoading = false
                 )
             }
+            _syncState.update {
+                it.copy(
+                    isSyncing = false,
+                    isError = !hasSheetLink,
+                    statusMessage = if (hasSheetLink) "Đã kết nối Google Sheet" else "Chưa tạo Google Sheet trên Gmail",
+                    lastSyncTime = repository.getLastSyncTime()
+                )
+            }
             onReady()
+            if (hasSheetLink) {
+                triggerAutoSheetSync()
+            }
         }
     }
 
@@ -773,9 +902,7 @@ class StoreViewModel(
                     lastCreatedOrder = createdOrder
                 )
             }
-            if (repository.getWebAppUrl().isNotBlank()) {
-                syncPushToGoogleSheets(silent = true)
-            }
+            triggerAutoSheetSync()
         }
     }
 
@@ -785,12 +912,14 @@ class StoreViewModel(
         if (dbId.isBlank()) return
         viewModelScope.launch {
             repository.saveProductWithUnits(dbId, product, units)
+            triggerAutoSheetSync()
         }
     }
 
     fun deleteProduct(productId: String) {
         viewModelScope.launch {
             repository.deleteProduct(productId)
+            triggerAutoSheetSync()
         }
     }
 
@@ -798,6 +927,7 @@ class StoreViewModel(
         if (qty <= 0) return
         viewModelScope.launch {
             repository.importStockByUnit(product, unit, qty)
+            triggerAutoSheetSync()
         }
     }
 
@@ -806,6 +936,7 @@ class StoreViewModel(
         if (dbId.isBlank()) return
         viewModelScope.launch {
             repository.saveCustomer(dbId, customer)
+            triggerAutoSheetSync()
         }
     }
 
@@ -814,6 +945,7 @@ class StoreViewModel(
         if (dbId.isBlank()) return
         viewModelScope.launch {
             repository.collectCustomerDebt(dbId, customer, payAmount, crateNote, note)
+            triggerAutoSheetSync()
         }
     }
 
@@ -835,9 +967,7 @@ class StoreViewModel(
                 paymentMethod = paymentMethod,
                 note = note
             )
-            if (repository.getWebAppUrl().isNotBlank()) {
-                syncPushToGoogleSheets(silent = true)
-            }
+            triggerAutoSheetSync()
         }
     }
 
@@ -845,10 +975,12 @@ class StoreViewModel(
         if (transId.isBlank()) return
         viewModelScope.launch {
             repository.deleteCashflowTransaction(transId)
-            if (repository.getWebAppUrl().isNotBlank()) {
-                syncPushToGoogleSheets(silent = true)
-            }
+            triggerAutoSheetSync()
         }
+    }
+
+    private fun triggerAutoSheetSync() {
+        syncPushToGoogleSheets(silent = true)
     }
 
     // --- 5. GOOGLE SHEETS SYNC ACTIONS ---
@@ -867,25 +999,50 @@ class StoreViewModel(
         val dbId = _activeDbId.value
         if (dbId.isBlank()) return
         viewModelScope.launch {
-            if (!silent) {
-                _syncState.update { it.copy(isSyncing = true, statusMessage = "Đang lưu lên Google Sheets...", isError = false) }
+            _syncState.update {
+                it.copy(
+                    isSyncing = true,
+                    statusMessage = if (silent) it.statusMessage else "Đang lưu lên Google Sheets...",
+                    isError = false
+                )
             }
-            val result = repository.pushAllToGoogleSheets(dbId)
-            result.onSuccess { msg ->
-                _syncState.update {
-                    it.copy(
-                        isSyncing = false,
-                        statusMessage = msg,
-                        isError = false,
-                        lastSyncTime = repository.getLastSyncTime()
-                    )
-                }
-            }.onFailure { err ->
-                if (!silent) {
+            when (val outcome = repository.pushAllToGoogleSheetsOutcome(dbId)) {
+                is SheetSyncOutcome.Success -> {
                     _syncState.update {
                         it.copy(
                             isSyncing = false,
-                            statusMessage = "Lỗi: ${err.message}",
+                            statusMessage = outcome.message,
+                            isError = false,
+                            lastSyncTime = repository.getLastSyncTime()
+                        )
+                    }
+                }
+                is SheetSyncOutcome.NeedsConsent -> {
+                    if (!silent) {
+                        pendingRetryAction = { syncPushToGoogleSheets(silent = false) }
+                        _pendingGoogleConsentIntent.value = outcome.intent
+                        _syncState.update {
+                            it.copy(
+                                isSyncing = false,
+                                statusMessage = "Đang chờ cấp quyền Google Sheet...",
+                                isError = false
+                            )
+                        }
+                    } else {
+                        _syncState.update {
+                            it.copy(
+                                isSyncing = false,
+                                statusMessage = "Cần cấp quyền truy cập Google Sheet",
+                                isError = true
+                            )
+                        }
+                    }
+                }
+                is SheetSyncOutcome.Failure -> {
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = outcome.message,
                             isError = true
                         )
                     }
@@ -899,23 +1056,36 @@ class StoreViewModel(
         if (dbId.isBlank()) return
         viewModelScope.launch {
             _syncState.update { it.copy(isSyncing = true, statusMessage = "Đang tải từ Google Sheets...", isError = false) }
-            val result = repository.pullAllFromGoogleSheets(dbId)
-            result.onSuccess { msg ->
-                _syncState.update {
-                    it.copy(
-                        isSyncing = false,
-                        statusMessage = msg,
-                        isError = false,
-                        lastSyncTime = repository.getLastSyncTime()
-                    )
+            when (val outcome = repository.pullAllFromGoogleSheetsOutcome(dbId)) {
+                is SheetSyncOutcome.Success -> {
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = outcome.message,
+                            isError = false,
+                            lastSyncTime = repository.getLastSyncTime()
+                        )
+                    }
                 }
-            }.onFailure { err ->
-                _syncState.update {
-                    it.copy(
-                        isSyncing = false,
-                        statusMessage = "Lỗi: ${err.message}",
-                        isError = true
-                    )
+                is SheetSyncOutcome.NeedsConsent -> {
+                    pendingRetryAction = { syncPullFromGoogleSheets() }
+                    _pendingGoogleConsentIntent.value = outcome.intent
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = "Đang chờ cấp quyền Google Sheet...",
+                            isError = false
+                        )
+                    }
+                }
+                is SheetSyncOutcome.Failure -> {
+                    _syncState.update {
+                        it.copy(
+                            isSyncing = false,
+                            statusMessage = outcome.message,
+                            isError = true
+                        )
+                    }
                 }
             }
         }

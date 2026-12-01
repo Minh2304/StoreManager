@@ -24,6 +24,12 @@ interface StoreDao {
     @Query("SELECT * FROM store_databases WHERE LOWER(ownerEmail) = LOWER(:email) ORDER BY createdAt DESC")
     suspend fun getDatabasesByEmail(email: String): List<StoreDatabaseEntity>
 
+    @Query("SELECT * FROM store_databases WHERE dbId = :dbId LIMIT 1")
+    suspend fun getDatabaseById(dbId: String): StoreDatabaseEntity?
+
+    @Query("UPDATE store_databases SET spreadsheetId = :spreadsheetId, spreadsheetUrl = :spreadsheetUrl WHERE dbId = :dbId")
+    suspend fun updateDatabaseSpreadsheet(dbId: String, spreadsheetId: String, spreadsheetUrl: String)
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDatabase(db: StoreDatabaseEntity)
 

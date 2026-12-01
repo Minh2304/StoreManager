@@ -1,6 +1,10 @@
 package com.storemanager.afada.ui.navigation
 
+import android.app.Activity
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.navigation.compose.NavHost
@@ -27,6 +31,24 @@ import com.storemanager.afada.ui.report.ReportAndSheetScreen
 @Composable
 fun AfadaAppNavigation(viewModel: StoreViewModel) {
     val authState by viewModel.authState.collectAsState()
+    val pendingConsentIntent by viewModel.pendingGoogleConsentIntent.collectAsState()
+
+    val googleConsentLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        viewModel.onGoogleConsentResult(result.resultCode == Activity.RESULT_OK)
+    }
+
+    LaunchedEffect(pendingConsentIntent) {
+        pendingConsentIntent?.let { intent ->
+            viewModel.consumePendingConsentIntent()
+            try {
+                googleConsentLauncher.launch(intent)
+            } catch (_: Exception) {
+                viewModel.onGoogleConsentResult(false)
+            }
+        }
+    }
 
     when {
         authState.loggedInEmail.isBlank() -> {

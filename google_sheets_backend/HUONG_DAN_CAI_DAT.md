@@ -21,7 +21,28 @@ Dự án **AFaDa Đồ Uống - Quản Lý Bán Hàng (Bia - Rượu - Nước n
 
 ---
 
-## Phần 2: Cách gắn Google Apps Script để tự động tạo file Google Sheet trên Gmail
+## Phần 2: Cấu hình Google Cloud OAuth2 (1 lần duy nhất để app tự tạo Google Sheet trực tiếp trên Gmail của từng người dùng)
+
+Ứng dụng hiện sử dụng **Google Sheets API v4** và **Google Drive API v3** trực tiếp từ tài khoản Gmail trên điện thoại (không cần copy link thủ công cho từng cửa hàng):
+
+1. Truy cập [Google Cloud Console](https://console.cloud.google.com/) $\rightarrow$ Tạo hoặc chọn một Project.
+2. Vào **APIs & Services $\rightarrow$ Library**, bật cả 2 API sau:
+   * **Google Sheets API**
+   * **Google Drive API**
+3. Vào **APIs & Services $\rightarrow$ OAuth consent screen**:
+   * Chọn loại **External**, điền tên ứng dụng (`Sổ Bán Hàng Đồ Uống`) và email hỗ trợ.
+   * Thêm 2 scope: `.../auth/spreadsheets` và `.../auth/drive.file`.
+   * Nếu ứng dụng đang ở chế độ **Testing**, thêm danh sách Gmail của các máy test vào mục **Test users** (hoặc bấm **Publish App** để mọi Gmail dùng được).
+4. Vào **APIs & Services $\rightarrow$ Credentials $\rightarrow$ Create Credentials $\rightarrow$ OAuth client ID**:
+   * **Application type:** `Android`
+   * **Package name:** `com.storemanager.afada`
+   * **SHA-1 certificate fingerprint (Debug keystore hiện tại):**
+     `77:80:32:6F:9A:FD:96:22:50:1D:01:A8:60:27:22:E0:E7:5D:42:D2`
+5. Khi đã cấu hình xong, mỗi lần người dùng chọn **Thêm cửa hàng**, Google sẽ hỏi cấp quyền 1 lần duy nhất (nếu chưa cấp), tự động tạo 1 file Google Sheet mới mang đúng tên cửa hàng trong Google Drive của Gmail đang đăng nhập, tự đồng bộ dữ liệu lên Sheet và gắn link chính xác vào **Cài đặt $\rightarrow$ Database**.
+
+### Dự phòng (Tùy chọn): Gắn Google Apps Script
+
+Nếu muốn chạy qua Google Apps Script thay vì Android OAuth Client ID:
 
 1. Mở [Google Sheets](https://sheets.new) để tạo một bảng tính tổng (Master Sheet).
 2. Trên thanh menu, chọn **Tiện ích mở rộng (Extensions)** $\rightarrow$ **Apps Script**.
@@ -31,7 +52,7 @@ Dự án **AFaDa Đồ Uống - Quản Lý Bán Hàng (Bia - Rượu - Nước n
    * **Chọn loại:** Ứng dụng web (*Web app*).
    * **Thực thi dưới dạng:** Tôi (*Me*).
    * **Ai có quyền truy cập:** Bất kỳ ai (*Anyone*).
-6. Copy đường dẫn **Web App URL** (có đuôi `/exec`) và dán vào mục **Database** trong Cài đặt. Từ lúc này, mỗi khi người dùng nhấn nút `Thêm cửa hàng`, Google Apps Script sẽ tự động dùng lệnh `SpreadsheetApp.create()` tạo một file Google Sheet riêng theo đúng tên cửa hàng và chia sẻ thẳng vào Gmail của người dùng!
+6. Copy đường dẫn **Web App URL** (có đuôi `/exec`) nếu dùng backend Apps Script.
 
 ---
 

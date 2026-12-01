@@ -89,6 +89,7 @@ fun DatabaseListScreen(
 
     var showCreateDialog by remember { mutableStateOf(false) }
     var newDbName by remember { mutableStateOf("") }
+    var createErrorMsg by remember { mutableStateOf<String?>(null) }
 
     // ID của cửa hàng đang trượt nút Xóa từ bên phải sang (khi người dùng nhấn giữ)
     var revealedDeleteDbId by remember { mutableStateOf<String?>(null) }
@@ -225,7 +226,10 @@ fun DatabaseListScreen(
                     verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Button(
-                        onClick = { showCreateDialog = true },
+                        onClick = {
+                            createErrorMsg = null
+                            showCreateDialog = true
+                        },
                         colors = ButtonDefaults.buttonColors(containerColor = AfadaOrangeAccent),
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
@@ -330,10 +334,13 @@ fun DatabaseListScreen(
         )
     }
 
-    // 5. Hộp thoại đặt tên Cửa hàng mới -> Tự động tạo và gắn link Google Sheet mới trên Gmail
+    // 5. Hộp thoại đặt tên Cửa hàng mới -> Tự động tạo Google Sheet trong My Drive -> Store Manager -> <Tên cửa hàng>
     if (showCreateDialog) {
         AlertDialog(
-            onDismissRequest = { showCreateDialog = false },
+            onDismissRequest = {
+                showCreateDialog = false
+                createErrorMsg = null
+            },
             title = {
                 Text(
                     text = "Thêm Cửa Hàng Mới",
@@ -345,31 +352,55 @@ fun DatabaseListScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Hệ thống sẽ tự động tạo file Google Sheet với tên cửa hàng trên Gmail (${authState.loggedInEmail}) và gắn sẵn link vào mục Database:",
+                        text = "Hệ thống sẽ tự động tạo file Google Sheet tại My Drive → Store Manager → <Tên cửa hàng> trên Gmail (${authState.loggedInEmail}) và gắn sẵn link vào mục Database:",
                         fontSize = 14.sp,
                         color = Color.DarkGray
                     )
                     OutlinedTextField(
                         value = newDbName,
-                        onValueChange = { newDbName = it },
+                        onValueChange = {
+                            newDbName = it
+                            if (createErrorMsg != null) createErrorMsg = null
+                        },
                         placeholder = { Text("Tên cửa hàng", fontSize = 16.sp) },
+                        isError = createErrorMsg != null,
                         textStyle = TextStyle(fontSize = 19.sp, fontWeight = FontWeight.Bold),
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    createErrorMsg?.let { err ->
+                        Text(
+                            text = err,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = AfadaRedDebt
+                        )
+                    }
                 }
             },
             confirmButton = {
                 Button(
                     onClick = {
-                        if (newDbName.isNotBlank()) {
-                            val nameToCreate = newDbName
-                            newDbName = ""
+                        val trimmed = newDbName.trim()
+                        if (trimmed.isBlank()) {
+                            createErrorMsg = "Vui lòng nhập tên cửa hàng!"
+                        } else {
+                            createErrorMsg = null
                             showCreateDialog = false
-                            viewModel.createNewDatabase(nameToCreate) { createdDb ->
-                                viewModel.selectDatabase(createdDb, onDatabaseSelected)
-                            }
+                            viewModel.createNewDatabase(
+                                dbName = trimmed,
+                                onCreated = { createdDb ->
+                                    newDbName = ""
+                                    createErrorMsg = null
+                                    viewModel.selectDatabase(createdDb, onDatabaseSelected)
+                                },
+                                onError = { errMsg ->
+                                    newDbName = trimmed
+                                    createErrorMsg = errMsg
+                                    showCreateDialog = true
+                                }
+                            )
                         }
                     },
                     colors = ButtonDefaults.buttonColors(containerColor = AfadaGreenSuccess),
@@ -380,7 +411,12 @@ fun DatabaseListScreen(
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showCreateDialog = false }) {
+                TextButton(
+                    onClick = {
+                        showCreateDialog = false
+                        createErrorMsg = null
+                    }
+                ) {
                     Text("Hủy", fontSize = 17.sp, fontWeight = FontWeight.Bold)
                 }
             }

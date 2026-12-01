@@ -6,6 +6,7 @@ import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -18,8 +19,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AddCircleOutline
 import androidx.compose.material.icons.filled.Info
 import androidx.compose.material.icons.filled.Inventory
 import androidx.compose.material.icons.filled.KeyboardArrowDown
@@ -32,6 +35,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Divider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -50,6 +54,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -62,6 +67,8 @@ import com.storemanager.afada.ui.StoreViewModel
 import com.storemanager.afada.ui.pos.OrderReceiptDialog
 import com.storemanager.afada.ui.theme.AfadaBluePrimary
 import com.storemanager.afada.ui.theme.AfadaGreenSuccess
+import com.storemanager.afada.ui.theme.AfadaRedDebt
+import com.storemanager.afada.ui.theme.AfadaWarningAmber
 
 /**
  * Màn hình Cài Đặt Cửa Hàng (Gồm 3 Tab rõ ràng):
@@ -364,12 +371,28 @@ private fun DatabaseGoogleSheetsTabContent(
     val context = LocalContext.current
     val authState by viewModel.authState.collectAsState()
     val databases by viewModel.userDatabases.collectAsState()
+    val syncState by viewModel.syncState.collectAsState()
 
     val currentDb = databases.firstOrNull { it.dbId == authState.currentDbId }
     val storeName = authState.currentDbName.ifBlank { currentDb?.dbName ?: "Cửa hàng của tôi" }
-    val autoSheetLink = currentDb?.spreadsheetUrl?.takeIf { it.startsWith("http") }
-        ?: authState.currentDbSpreadsheetUrl.takeIf { it.startsWith("http") }
-        ?: "https://docs.google.com/spreadsheets/u/0/?q=${Uri.encode(storeName)}"
+    val realSheetUrl = currentDb?.spreadsheetUrl
+        ?.takeIf { it.startsWith("https://docs.google.com/spreadsheets/d/") }
+        ?: authState.currentDbSpreadsheetUrl
+            .takeIf { it.startsWith("https://docs.google.com/spreadsheets/d/") }
+
+    val statusDotColor = when {
+        syncState.isSyncing -> AfadaWarningAmber
+        realSheetUrl == null || syncState.isError -> AfadaRedDebt
+        else -> AfadaGreenSuccess
+    }
+    val statusText = when {
+        syncState.isSyncing -> syncState.statusMessage ?: "Đang đồng bộ với Google Sheet..."
+        realSheetUrl == null -> syncState.statusMessage?.takeIf { it.isNotBlank() }
+            ?: "Cửa hàng này chưa tạo file Google Sheet trên Gmail."
+        syncState.isError -> syncState.statusMessage ?: "Không đồng bộ được với Google Sheet"
+        syncState.lastSyncTime > 0L -> "Đã đồng bộ Google Sheet lúc: ${FormatUtils.formatDateTime(syncState.lastSyncTime)}"
+        else -> "Đã liên kết Google Sheet trên Gmail"
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -395,7 +418,7 @@ private fun DatabaseGoogleSheetsTabContent(
                             modifier = Modifier.size(34.dp)
                         )
                         Spacer(modifier = Modifier.width(12.dp))
-                        Column {
+                        Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = storeName,
                                 fontWeight = FontWeight.ExtraBold,
@@ -408,53 +431,104 @@ private fun DatabaseGoogleSheetsTabContent(
                                 color = Color.Gray
                             )
                         }
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(statusDotColor)
+                        )
                     }
 
                     Card(
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFF3F6FA)),
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (realSheetUrl != null && !syncState.isError) Color(0xFFE8F5E9) else Color(0xFFF3F6FA)
+                        ),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
                             modifier = Modifier.padding(14.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
                         ) {
                             Text(
-                                text = "Link Google Sheet tự động gắn:",
+                                text = statusText,
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.DarkGray
+                                color = if (realSheetUrl != null && !syncState.isError) AfadaGreenSuccess else AfadaRedDebt
                             )
-                            Text(
-                                text = autoSheetLink,
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = AfadaBluePrimary
-                            )
+
+                            if (realSheetUrl != null) {
+                                Text(
+                                    text = "Link Google Sheet của cửa hàng:",
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = Color.DarkGray
+                                )
+                                Text(
+                                    text = realSheetUrl,
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = AfadaBluePrimary
+                                )
+                            } else {
+                                Text(
+                                    text = "Nhấn nút bên dưới để tạo ngay 1 file Google Sheet mới trong Google Drive của tài khoản ${authState.loggedInEmail} và đồng bộ toàn bộ dữ liệu hiện tại.",
+                                    fontSize = 13.sp,
+                                    color = Color.DarkGray
+                                )
+                            }
                         }
                     }
 
-                    Button(
-                        onClick = {
-                            try {
-                                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(autoSheetLink))
-                                context.startActivity(intent)
-                            } catch (_: Exception) {
+                    if (realSheetUrl != null) {
+                        Button(
+                            onClick = {
+                                try {
+                                    val intent = Intent(Intent.ACTION_VIEW, Uri.parse(realSheetUrl))
+                                    context.startActivity(intent)
+                                } catch (_: Exception) {
+                                }
+                            },
+                            colors = ButtonDefaults.buttonColors(containerColor = AfadaGreenSuccess),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        ) {
+                            Icon(Icons.Default.OpenInNew, contentDescription = null)
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = "MỞ GOOGLE SHEET ĐỂ KIỂM TRA",
+                                fontSize = 16.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { viewModel.createAndLinkSheetForCurrentStore() },
+                            enabled = !syncState.isSyncing,
+                            colors = ButtonDefaults.buttonColors(containerColor = AfadaBluePrimary),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(52.dp)
+                        ) {
+                            if (syncState.isSyncing) {
+                                CircularProgressIndicator(
+                                    color = Color.White,
+                                    strokeWidth = 2.5.dp,
+                                    modifier = Modifier.size(20.dp)
+                                )
+                            } else {
+                                Icon(Icons.Default.AddCircleOutline, contentDescription = null)
                             }
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = AfadaGreenSuccess),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(52.dp)
-                    ) {
-                        Icon(Icons.Default.OpenInNew, contentDescription = null)
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "MỞ GOOGLE SHEET ĐỂ KIỂM TRA",
-                            fontSize = 16.sp,
-                            fontWeight = FontWeight.ExtraBold
-                        )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Text(
+                                text = if (syncState.isSyncing) "ĐANG TẠO GOOGLE SHEET..." else "TẠO & LIÊN KẾT GOOGLE SHEET TRONG GMAIL",
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
                     }
                 }
             }

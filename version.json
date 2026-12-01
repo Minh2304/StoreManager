@@ -1,8 +1,8 @@
 {
-  "versionCode": 3,
-  "versionName": "1.1.0",
+  "versionCode": 4,
+  "versionName": "1.2.0",
   "releaseDate": "01/12/2026",
   "apkUrl": "https://raw.githubusercontent.com/Minh2304/StoreManager/release/AFaDa-StoreManager.apk",
   "releasePageUrl": "https://github.com/Minh2304/StoreManager/tree/release",
-  "releaseNotes": "Phiên bản 1.1.0: Sổ Bán Hàng Đồ Uống — Bổ sung Báo cáo Doanh thu & Lãi lỗ (ngày/tuần/tháng), Sổ Thu - Chi tự động hạch toán và top mặt hàng bán chạy."
+  "releaseNotes": "Phiên bản 1.2.0: Tự động tạo file Google Sheet riêng trong Gmail khi thêm cửa hàng mới, tự đồng bộ dữ liệu hai chiều qua Google Sheets API và gắn link trực tiếp trong mục Database."
 }
