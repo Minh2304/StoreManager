@@ -135,6 +135,25 @@ interface StoreDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertDebtTransactions(list: List<DebtTransactionEntity>)
 
+    // --- CASHFLOW TRANSACTIONS (SỔ THU - CHI) ---
+    @Query("SELECT * FROM cashflow_transactions WHERE dbId = :dbId ORDER BY date DESC")
+    fun observeCashflowTransactions(dbId: String): Flow<List<CashflowTransactionEntity>>
+
+    @Query("SELECT * FROM cashflow_transactions WHERE dbId = :dbId ORDER BY date DESC")
+    suspend fun getAllCashflowTransactions(dbId: String): List<CashflowTransactionEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCashflowTransaction(trans: CashflowTransactionEntity)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertCashflowTransactions(list: List<CashflowTransactionEntity>)
+
+    @Query("DELETE FROM cashflow_transactions WHERE transId = :transId")
+    suspend fun deleteCashflowTransactionById(transId: String)
+
+    @Query("DELETE FROM cashflow_transactions WHERE dbId = :dbId")
+    suspend fun deleteCashflowTransactionsByDb(dbId: String)
+
     @Query("SELECT COUNT(*) FROM products WHERE dbId = :dbId")
     suspend fun getProductCount(dbId: String): Int
 }

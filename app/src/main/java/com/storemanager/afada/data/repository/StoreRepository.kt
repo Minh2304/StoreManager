@@ -1,6 +1,7 @@
 package com.storemanager.afada.data.repository
 
 import android.content.Context
+import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
 import com.storemanager.afada.data.local.OrderEntity
@@ -52,6 +53,9 @@ class StoreRepository(
     fun observeDebtTransactions(dbId: String): Flow<List<DebtTransactionEntity>> =
         dao.observeDebtTransactions(dbId)
 
+    fun observeCashflowTransactions(dbId: String): Flow<List<CashflowTransactionEntity>> =
+        dao.observeCashflowTransactions(dbId)
+
     // --- SESSION PREFS ---
     fun getLoggedInEmail(): String = prefs.getString("logged_in_email", "") ?: ""
 
@@ -100,8 +104,8 @@ class StoreRepository(
 
     // --- KIỂM TRA BẢN CẬP NHẬT TỪ XA TRÊN NHÁNH GIT RELEASE ---
     companion object {
-        const val CURRENT_VERSION_CODE = 1
-        const val CURRENT_VERSION_NAME = "1.0.0"
+        const val CURRENT_VERSION_CODE = 3
+        const val CURRENT_VERSION_NAME = "1.1.0"
         const val GIT_REPO_URL = "https://github.com/Minh2304/StoreManager"
         const val GIT_RELEASE_BRANCH = "release"
         const val GIT_VERSION_JSON_URL = "https://raw.githubusercontent.com/Minh2304/StoreManager/release/version.json"
@@ -506,6 +510,7 @@ class StoreRepository(
         dao.deleteOrdersByDb(db.dbId)
         dao.deleteOrderItemsByDb(db.dbId)
         dao.deleteDebtTransactionsByDb(db.dbId)
+        dao.deleteCashflowTransactionsByDb(db.dbId)
         dao.deleteDatabaseById(db.dbId)
 
         if (getCurrentDbId() == db.dbId) {
@@ -567,6 +572,20 @@ class StoreRepository(
     ) {
         val addedBaseQty = unit.conversionRate * quantityInSelectedUnit
         dao.updateProductStock(product.productId, addedBaseQty)
+        if (unit.costPrice > 0.0 && quantityInSelectedUnit > 0) {
+            dao.insertCashflowTransaction(
+                CashflowTransactionEntity(
+                    transId = "CHI_${UUID.randomUUID().toString().take(8)}",
+                    dbId = product.dbId,
+                    date = System.currentTimeMillis(),
+                    type = "CHI",
+                    category = "Nhập hàng",
+                    amount = unit.costPrice * quantityInSelectedUnit,
+                    paymentMethod = "Tiền mặt",
+                    note = "Nhập $quantityInSelectedUnit ${unit.unitName} ${product.name}"
+                )
+            )
+        }
     }
 
     suspend fun createPosOrder(
@@ -619,6 +638,22 @@ class StoreRepository(
 
         dao.insertOrder(order)
         dao.insertOrderItems(items)
+
+        if (paidAmount > 0.0) {
+            dao.insertCashflowTransaction(
+                CashflowTransactionEntity(
+                    transId = "THU_${UUID.randomUUID().toString().take(8)}",
+                    dbId = dbId,
+                    date = now,
+                    type = "THU",
+                    category = "Bán hàng",
+                    amount = paidAmount,
+                    paymentMethod = paymentMethod,
+                    note = "Thu đơn $orderId - ${customer.name}",
+                    refOrderId = orderId
+                )
+            )
+        }
 
         // Chỉ trừ tồn kho nếu người dùng bật "Quản lý nhập hàng" trong Cài đặt
         if (isManageStockEnabled()) {
@@ -696,7 +731,49 @@ class StoreRepository(
                     note = note.ifBlank { "Thu nợ" }
                 )
             )
+            dao.insertCashflowTransaction(
+                CashflowTransactionEntity(
+                    transId = "THUNO_${UUID.randomUUID().toString().take(8)}",
+                    dbId = dbId,
+                    date = now,
+                    type = "THU",
+                    category = "Thu nợ",
+                    amount = payAmount,
+                    paymentMethod = "Tiền mặt",
+                    note = "Thu nợ ${customer.name}${if (note.isNotBlank()) " - $note" else ""}"
+                )
+            )
         }
+    }
+
+    suspend fun addCashflowTransaction(
+        dbId: String,
+        type: String,
+        category: String,
+        amount: Double,
+        paymentMethod: String,
+        note: String,
+        refOrderId: String = ""
+    ) {
+        if (dbId.isBlank() || amount <= 0.0) return
+        dao.insertCashflowTransaction(
+            CashflowTransactionEntity(
+                transId = "${type}_${UUID.randomUUID().toString().take(8)}",
+                dbId = dbId,
+                date = System.currentTimeMillis(),
+                type = type,
+                category = category,
+                amount = amount,
+                paymentMethod = paymentMethod,
+                note = note.trim(),
+                refOrderId = refOrderId
+            )
+        )
+    }
+
+    suspend fun deleteCashflowTransaction(transId: String) {
+        if (transId.isBlank()) return
+        dao.deleteCashflowTransactionById(transId)
     }
 
     /**
@@ -717,7 +794,8 @@ class StoreRepository(
                 customers = dao.getAllCustomers(dbId),
                 orders = dao.getAllOrders(dbId),
                 orderItems = dao.getAllOrderItems(dbId),
-                debtTransactions = dao.getAllDebtTransactions(dbId)
+                debtTransactions = dao.getAllDebtTransactions(dbId),
+                cashflowTransactions = dao.getAllCashflowTransactions(dbId)
             )
             val response = api.postAction(url, payload)
             if (response.status == "success") {
@@ -761,6 +839,9 @@ class StoreRepository(
                 }
                 response.debtTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
                     dao.insertDebtTransactions(list.map { it.copy(dbId = dbId) })
+                }
+                response.cashflowTransactions?.takeIf { it.isNotEmpty() }?.let { list ->
+                    dao.insertCashflowTransactions(list.map { it.copy(dbId = dbId) })
                 }
                 saveLastSyncTime(System.currentTimeMillis())
                 Result.success("Đã tải dữ liệu từ Google Sheets!")

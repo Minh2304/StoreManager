@@ -12,6 +12,7 @@ import androidx.core.content.FileProvider
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.viewModelScope
+import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
 import com.storemanager.afada.data.local.OrderWithItems
@@ -200,6 +201,13 @@ class StoreViewModel(
         }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
+    val cashflowTransactions: StateFlow<List<CashflowTransactionEntity>> = _activeDbId
+        .flatMapLatest { dbId ->
+            if (dbId.isBlank()) flowOf(emptyList())
+            else repository.observeCashflowTransactions(dbId)
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
     private val _posState = MutableStateFlow(PosUiState())
     val posState: StateFlow<PosUiState> = _posState.asStateFlow()
 
@@ -234,7 +242,9 @@ class StoreViewModel(
             val result = repository.fetchRemoteReleaseVersion()
             result.onSuccess { remote ->
                 val isNewer = remote.versionCode > StoreRepository.CURRENT_VERSION_CODE ||
-                    (remote.versionName.isNotBlank() && remote.versionName != StoreRepository.CURRENT_VERSION_NAME)
+                    (remote.versionCode == StoreRepository.CURRENT_VERSION_CODE &&
+                        remote.versionName.isNotBlank() &&
+                        remote.versionName != StoreRepository.CURRENT_VERSION_NAME)
                 val newVerName = remote.versionName.ifBlank { StoreRepository.CURRENT_VERSION_NAME }
                 _updateState.update {
                     it.copy(
@@ -274,7 +284,7 @@ class StoreViewModel(
                     _updateState.update {
                         it.copy(
                             isChecking = false,
-                            checkMessage = "Đang dùng phiên bản mới nhất"
+                            checkMessage = "Không kiểm tra được cập nhật, vui lòng kiểm tra mạng"
                         )
                     }
                 }
@@ -302,7 +312,7 @@ class StoreViewModel(
             val outFile = java.io.File(context.getExternalFilesDir(Environment.DIRECTORY_DOWNLOADS), fileName)
 
             val request = DownloadManager.Request(Uri.parse(url))
-                .setTitle("Cập nhật AFaDa Đồ Uống")
+                .setTitle("Cập nhật Sổ Bán Hàng Đồ Uống")
                 .setDescription("Đang tải phiên bản v${_updateState.value.latestVersionName}...")
                 .setNotificationVisibility(DownloadManager.Request.VISIBILITY_VISIBLE_NOTIFY_COMPLETED)
                 .setDestinationUri(Uri.fromFile(outFile))
@@ -804,6 +814,40 @@ class StoreViewModel(
         if (dbId.isBlank()) return
         viewModelScope.launch {
             repository.collectCustomerDebt(dbId, customer, payAmount, crateNote, note)
+        }
+    }
+
+    fun addCashflowTransaction(
+        type: String,
+        category: String,
+        amount: Double,
+        paymentMethod: String,
+        note: String
+    ) {
+        val dbId = _activeDbId.value
+        if (dbId.isBlank() || amount <= 0.0) return
+        viewModelScope.launch {
+            repository.addCashflowTransaction(
+                dbId = dbId,
+                type = type,
+                category = category,
+                amount = amount,
+                paymentMethod = paymentMethod,
+                note = note
+            )
+            if (repository.getWebAppUrl().isNotBlank()) {
+                syncPushToGoogleSheets(silent = true)
+            }
+        }
+    }
+
+    fun deleteCashflowTransaction(transId: String) {
+        if (transId.isBlank()) return
+        viewModelScope.launch {
+            repository.deleteCashflowTransaction(transId)
+            if (repository.getWebAppUrl().isNotBlank()) {
+                syncPushToGoogleSheets(silent = true)
+            }
         }
     }
 

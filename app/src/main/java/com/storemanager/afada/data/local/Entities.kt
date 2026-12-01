@@ -191,3 +191,16 @@ data class DebtTransactionEntity(
     val type: String, // "THU_NO", "GHI_NO_DON_HANG"
     val note: String = ""
 )
+
+@Entity(tableName = "cashflow_transactions")
+data class CashflowTransactionEntity(
+    @PrimaryKey val transId: String,
+    val dbId: String = "DEFAULT_DB",
+    val date: Long = System.currentTimeMillis(),
+    val type: String, // "THU" hoặc "CHI"
+    val category: String,
+    val amount: Double,
+    val paymentMethod: String = "Tiền mặt",
+    val note: String = "",
+    val refOrderId: String = ""
+)

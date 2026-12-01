@@ -1,5 +1,6 @@
 package com.storemanager.afada.data.remote
 
+import com.storemanager.afada.data.local.CashflowTransactionEntity
 import com.storemanager.afada.data.local.CustomerEntity
 import com.storemanager.afada.data.local.DebtTransactionEntity
 import com.storemanager.afada.data.local.OrderEntity
@@ -30,7 +31,8 @@ data class SheetSyncPayload(
     val customers: List<CustomerEntity>? = null,
     val orders: List<OrderEntity>? = null,
     val orderItems: List<OrderItemEntity>? = null,
-    val debtTransactions: List<DebtTransactionEntity>? = null
+    val debtTransactions: List<DebtTransactionEntity>? = null,
+    val cashflowTransactions: List<CashflowTransactionEntity>? = null
 )
 
 data class SheetPullResponse(
@@ -43,7 +45,8 @@ data class SheetPullResponse(
     val customers: List<CustomerEntity>? = null,
     val orders: List<OrderEntity>? = null,
     val orderItems: List<OrderItemEntity>? = null,
-    val debtTransactions: List<DebtTransactionEntity>? = null
+    val debtTransactions: List<DebtTransactionEntity>? = null,
+    val cashflowTransactions: List<CashflowTransactionEntity>? = null
 )
 
 data class SheetPostResponse(

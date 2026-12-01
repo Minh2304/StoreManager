@@ -48,6 +48,10 @@ const STORE_SHEET_HEADERS = {
   DebtTransactions: [
     'transId', 'date', 'customerId', 'customerName',
     'amount', 'type', 'note'
+  ],
+  CashflowTransactions: [
+    'transId', 'date', 'type', 'category',
+    'amount', 'paymentMethod', 'note', 'refOrderId'
   ]
 };
 
@@ -129,7 +133,8 @@ function doGet(e) {
     customers: readSheetObjects(targetSs, 'Customers'),
     orders: readSheetObjects(targetSs, 'Orders'),
     orderItems: readSheetObjects(targetSs, 'OrderItems'),
-    debtTransactions: readSheetObjects(targetSs, 'DebtTransactions')
+    debtTransactions: readSheetObjects(targetSs, 'DebtTransactions'),
+    cashflowTransactions: readSheetObjects(targetSs, 'CashflowTransactions')
   };
 
   return jsonResponse(payload);
@@ -363,6 +368,9 @@ function doPost(e) {
     }
     if (body.debtTransactions) {
       overwriteSheetObjects(targetSs, 'DebtTransactions', STORE_SHEET_HEADERS.DebtTransactions, body.debtTransactions);
+    }
+    if (body.cashflowTransactions) {
+      overwriteSheetObjects(targetSs, 'CashflowTransactions', STORE_SHEET_HEADERS.CashflowTransactions, body.cashflowTransactions);
     }
 
     return jsonResponse({

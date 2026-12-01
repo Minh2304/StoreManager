@@ -15,7 +15,10 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.AccountBalanceWallet
 import androidx.compose.material.icons.filled.AddBox
+import androidx.compose.material.icons.filled.BarChart
+import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.CloudDone
 import androidx.compose.material.icons.filled.CloudSync
 import androidx.compose.material.icons.filled.History
@@ -361,7 +364,75 @@ private fun PrimaryTopActionTile(
 }
 
 /**
- * Module 2: Lưới quản lý Kho hàng (Kho hàng + Nhập hàng khi bật trong Cài đặt)
+ * Thẻ tóm tắt Doanh thu & Thu - Chi hôm nay ngay dưới Header Trang chủ
+ */
+@Composable
+fun TodayBusinessSummaryCard(
+    todayRevenue: Double,
+    todayOrderCount: Int,
+    todayCashNet: Double,
+    onClick: () -> Unit
+) {
+    Card(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 16.dp)
+            .clickable { onClick() },
+        shape = RoundedCornerShape(18.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 16.dp, vertical = 14.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = "Kinh doanh hôm nay • $todayOrderCount đơn",
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    color = Color.Gray
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = FormatUtils.formatVnd(todayRevenue),
+                    fontSize = 21.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = AfadaBluePrimary
+                )
+            }
+
+            Column(horizontalAlignment = Alignment.End) {
+                Text(
+                    text = "Thu - Chi hôm nay",
+                    fontSize = 12.sp,
+                    color = Color.Gray
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "${if (todayCashNet >= 0) "+" else ""}${FormatUtils.formatVnd(todayCashNet)}",
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = if (todayCashNet >= 0) AfadaGreenSuccess else AfadaRedDebt
+                )
+            }
+
+            Spacer(modifier = Modifier.width(6.dp))
+            Icon(
+                imageVector = Icons.Default.ChevronRight,
+                contentDescription = "Xem báo cáo",
+                tint = Color.Gray,
+                modifier = Modifier.size(22.dp)
+            )
+        }
+    }
+}
+
+/**
+ * Module 2: Lưới quản lý Kho hàng, Báo cáo, Thu - Chi (và Nhập hàng khi bật trong Cài đặt)
  */
 @Composable
 fun AfadaQuickMenuGridCard(
@@ -389,6 +460,20 @@ fun AfadaQuickMenuGridCard(
                 badgeText = "$productCount",
                 modifier = Modifier.weight(1f),
                 onClick = { onNavigate("inventory") }
+            )
+            AfadaMenuIconTile(
+                title = "Báo cáo",
+                icon = Icons.Default.BarChart,
+                color = AfadaBluePrimary,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate("business_report") }
+            )
+            AfadaMenuIconTile(
+                title = "Thu - Chi",
+                icon = Icons.Default.AccountBalanceWallet,
+                color = AfadaOrangeAccent,
+                modifier = Modifier.weight(1f),
+                onClick = { onNavigate("cashbook") }
             )
             if (manageStockEnabled) {
                 AfadaMenuIconTile(

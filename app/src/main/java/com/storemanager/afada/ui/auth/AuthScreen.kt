@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
@@ -33,6 +34,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.SportsBar
 import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
@@ -43,6 +45,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -55,6 +58,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
@@ -91,13 +95,16 @@ fun AuthScreen(
     viewModel: StoreViewModel,
     onLoginSuccess: () -> Unit
 ) {
+    val context = LocalContext.current
     val authState by viewModel.authState.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
 
     var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var email by remember { mutableStateOf("") }
     var password by remember { mutableStateOf("") }
     var otpCode by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
 
     // Trình khởi chạy chọn tài khoản Gmail có sẵn trên thiết bị (không cần đăng ký hoặc nhập mật khẩu)
     val gmailPickerLauncher = rememberLauncherForActivityResult(
@@ -139,6 +146,7 @@ fun AuthScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(MaterialTheme.colorScheme.background)
+            .statusBarsPadding()
             .imePadding(),
         contentAlignment = Alignment.Center
     ) {
@@ -147,7 +155,7 @@ fun AuthScreen(
                 .fillMaxWidth()
                 .widthIn(max = 460.dp)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 24.dp, vertical = 20.dp),
+                .padding(top = 48.dp, start = 24.dp, end = 24.dp, bottom = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -157,7 +165,7 @@ fun AuthScreen(
             Spacer(modifier = Modifier.height(14.dp))
 
             Text(
-                text = "QUẢN LÝ BÁN HÀNG",
+                text = "SỔ BÁN HÀNG ĐỒ UỐNG",
                 fontSize = 23.sp,
                 fontWeight = FontWeight.ExtraBold,
                 color = AfadaBluePrimary,
@@ -416,6 +424,128 @@ fun AuthScreen(
                 }
             }
         }
+
+        // Label version gạch chân ở góc trên bên phải: nhấn để kiểm tra & cập nhật bản mới
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier
+                .align(Alignment.TopEnd)
+                .padding(top = 12.dp, end = 16.dp)
+                .clip(RoundedCornerShape(8.dp))
+                .clickable {
+                    viewModel.checkForGitReleaseUpdate(silent = false)
+                    showUpdateDialog = true
+                }
+                .padding(horizontal = 6.dp, vertical = 4.dp)
+        ) {
+            Text(
+                text = "v${updateState.currentVersionName}",
+                fontSize = 14.sp,
+                fontWeight = FontWeight.Bold,
+                color = AfadaBluePrimary,
+                textDecoration = TextDecoration.Underline
+            )
+            if (updateState.hasNewUpdate) {
+                Spacer(modifier = Modifier.width(5.dp))
+                Box(
+                    modifier = Modifier
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(AfadaRedDebt)
+                )
+            }
+        }
+    }
+
+    if (showUpdateDialog) {
+        AlertDialog(
+            onDismissRequest = { showUpdateDialog = false },
+            title = {
+                Text(
+                    text = "Kiểm tra phiên bản",
+                    fontWeight = FontWeight.ExtraBold,
+                    fontSize = 19.sp,
+                    color = AfadaBluePrimary
+                )
+            },
+            text = {
+                if (updateState.isChecking) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(12.dp),
+                        modifier = Modifier.padding(vertical = 8.dp)
+                    ) {
+                        CircularProgressIndicator(modifier = Modifier.size(26.dp), strokeWidth = 3.dp)
+                        Text(
+                            text = "Đang kiểm tra bản cập nhật...",
+                            fontSize = 15.sp,
+                            color = Color.DarkGray
+                        )
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = "Phiên bản hiện tại: v${updateState.currentVersionName}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = Color(0xFF1A1C1E)
+                        )
+                        Text(
+                            text = "Phiên bản mới nhất: v${updateState.latestVersionName}",
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (updateState.hasNewUpdate) AfadaGreenSuccess else AfadaBluePrimary
+                        )
+                        updateState.checkMessage?.let { msg ->
+                            Text(
+                                text = msg,
+                                fontSize = 14.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (updateState.hasNewUpdate) AfadaGreenSuccess else Color.DarkGray
+                            )
+                        }
+                        if (updateState.hasNewUpdate && updateState.releaseNotes.isNotBlank()) {
+                            Text(
+                                text = updateState.releaseNotes,
+                                fontSize = 13.sp,
+                                color = Color.Gray
+                            )
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                if (!updateState.isChecking) {
+                    if (updateState.hasNewUpdate) {
+                        Button(
+                            onClick = { viewModel.startAutoUpdateApk(context) },
+                            enabled = !updateState.isDownloadingApk,
+                            colors = ButtonDefaults.buttonColors(containerColor = AfadaGreenSuccess)
+                        ) {
+                            Text(
+                                text = if (updateState.isDownloadingApk) "Đang cập nhật..." else "Update",
+                                fontWeight = FontWeight.ExtraBold
+                            )
+                        }
+                    } else {
+                        Button(
+                            onClick = { viewModel.checkForGitReleaseUpdate(silent = false) },
+                            colors = ButtonDefaults.buttonColors(containerColor = AfadaBluePrimary)
+                        ) {
+                            Text(
+                                text = "Kiểm tra lại",
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showUpdateDialog = false }) {
+                    Text("Đóng", fontWeight = FontWeight.Bold)
+                }
+            }
+        )
     }
 }
 

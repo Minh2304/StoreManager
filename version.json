@@ -1,8 +1,8 @@
 {
-  "versionCode": 2,
-  "versionName": "1.0.1",
-  "releaseDate": "18/11/2026",
+  "versionCode": 3,
+  "versionName": "1.1.0",
+  "releaseDate": "01/12/2026",
   "apkUrl": "https://raw.githubusercontent.com/Minh2304/StoreManager/release/AFaDa-StoreManager.apk",
   "releasePageUrl": "https://github.com/Minh2304/StoreManager/tree/release",
-  "releaseNotes": "Phiên bản 1.0.1: Bổ sung avatar ứng dụng, đăng nhập linh hoạt bằng Email/Mật khẩu hoặc chọn tài khoản Gmail có sẵn trên máy."
+  "releaseNotes": "Phiên bản 1.1.0: Sổ Bán Hàng Đồ Uống — Bổ sung Báo cáo Doanh thu & Lãi lỗ (ngày/tuần/tháng), Sổ Thu - Chi tự động hạch toán và top mặt hàng bán chạy."
 }

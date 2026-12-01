@@ -23,45 +23,45 @@ object SeedData {
 
     fun sampleProductUnits(dbId: String): List<ProductUnitEntity> = listOf(
         // SP00: Bia Hà Nội Lon (Ví dụ mẫu: Nhập giá Thùng = 250.000, giá Lốc = 65.000, không nhập giá Két)
-        ProductUnitEntity("${dbId}_U00_THUNG", dbId, "${dbId}_SP00", "Thùng", 24, 250000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U00_LOC", dbId, "${dbId}_SP00", "Lốc", 6, 65000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U00_THUNG", dbId, "${dbId}_SP00", "Thùng", 24, 250000.0, 218000.0, "", true),
+        ProductUnitEntity("${dbId}_U00_LOC", dbId, "${dbId}_SP00", "Lốc", 6, 65000.0, 55000.0, "", false),
 
         // SP01: Tiger Nâu (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U01_THUNG", dbId, "${dbId}_SP01", "Thùng", 24, 355000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U01_LOC", dbId, "${dbId}_SP01", "Lốc", 6, 92000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U01_THUNG", dbId, "${dbId}_SP01", "Thùng", 24, 355000.0, 315000.0, "", true),
+        ProductUnitEntity("${dbId}_U01_LOC", dbId, "${dbId}_SP01", "Lốc", 6, 92000.0, 79000.0, "", false),
 
         // SP02: Tiger Bạc (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U02_THUNG", dbId, "${dbId}_SP02", "Thùng", 24, 385000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U02_LOC", dbId, "${dbId}_SP02", "Lốc", 6, 99000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U02_THUNG", dbId, "${dbId}_SP02", "Thùng", 24, 385000.0, 342000.0, "", true),
+        ProductUnitEntity("${dbId}_U02_LOC", dbId, "${dbId}_SP02", "Lốc", 6, 99000.0, 86000.0, "", false),
 
         // SP03: Heineken (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U03_THUNG", dbId, "${dbId}_SP03", "Thùng", 24, 455000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U03_LOC", dbId, "${dbId}_SP03", "Lốc", 6, 118000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U03_THUNG", dbId, "${dbId}_SP03", "Thùng", 24, 455000.0, 405000.0, "", true),
+        ProductUnitEntity("${dbId}_U03_LOC", dbId, "${dbId}_SP03", "Lốc", 6, 118000.0, 102000.0, "", false),
 
         // SP04: Sài Gòn Lager (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U04_THUNG", dbId, "${dbId}_SP04", "Thùng", 24, 275000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U04_LOC", dbId, "${dbId}_SP04", "Lốc", 6, 72000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U04_THUNG", dbId, "${dbId}_SP04", "Thùng", 24, 275000.0, 240000.0, "", true),
+        ProductUnitEntity("${dbId}_U04_LOC", dbId, "${dbId}_SP04", "Lốc", 6, 72000.0, 61000.0, "", false),
 
         // SP05: Sài Gòn Đỏ Chai (Chỉ bán theo Két)
-        ProductUnitEntity("${dbId}_U05_KET", dbId, "${dbId}_SP05", "Két", 20, 215000.0, 0.0, "", true),
+        ProductUnitEntity("${dbId}_U05_KET", dbId, "${dbId}_SP05", "Két", 20, 215000.0, 188000.0, "", true),
 
         // SP06: Coca-Cola (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U06_THUNG", dbId, "${dbId}_SP06", "Thùng", 24, 195000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U06_LOC", dbId, "${dbId}_SP06", "Lốc", 6, 52000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U06_THUNG", dbId, "${dbId}_SP06", "Thùng", 24, 195000.0, 168000.0, "", true),
+        ProductUnitEntity("${dbId}_U06_LOC", dbId, "${dbId}_SP06", "Lốc", 6, 52000.0, 43000.0, "", false),
 
         // SP07: Pepsi (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U07_THUNG", dbId, "${dbId}_SP07", "Thùng", 24, 192000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U07_LOC", dbId, "${dbId}_SP07", "Lốc", 6, 51000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U07_THUNG", dbId, "${dbId}_SP07", "Thùng", 24, 192000.0, 165000.0, "", true),
+        ProductUnitEntity("${dbId}_U07_LOC", dbId, "${dbId}_SP07", "Lốc", 6, 51000.0, 42000.0, "", false),
 
         // SP08: RedBull (Thùng + Lốc)
-        ProductUnitEntity("${dbId}_U08_THUNG", dbId, "${dbId}_SP08", "Thùng", 24, 260000.0, 0.0, "", true),
-        ProductUnitEntity("${dbId}_U08_LOC", dbId, "${dbId}_SP08", "Lốc", 6, 68000.0, 0.0, "", false),
+        ProductUnitEntity("${dbId}_U08_THUNG", dbId, "${dbId}_SP08", "Thùng", 24, 260000.0, 226000.0, "", true),
+        ProductUnitEntity("${dbId}_U08_LOC", dbId, "${dbId}_SP08", "Lốc", 6, 68000.0, 57000.0, "", false),
 
         // SP09: Aquafina (Thùng)
-        ProductUnitEntity("${dbId}_U09_THUNG", dbId, "${dbId}_SP09", "Thùng", 28, 110000.0, 0.0, "", true),
+        ProductUnitEntity("${dbId}_U09_THUNG", dbId, "${dbId}_SP09", "Thùng", 28, 110000.0, 92000.0, "", true),
 
         // SP10: Rượu Vodka (Thùng)
-        ProductUnitEntity("${dbId}_U10_THUNG", dbId, "${dbId}_SP10", "Thùng", 12, 900000.0, 0.0, "", true)
+        ProductUnitEntity("${dbId}_U10_THUNG", dbId, "${dbId}_SP10", "Thùng", 12, 900000.0, 780000.0, "", true)
     )
 
     fun sampleCustomers(dbId: String): List<CustomerEntity> = listOf(

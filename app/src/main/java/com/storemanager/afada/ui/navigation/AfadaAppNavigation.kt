@@ -13,6 +13,8 @@ import com.storemanager.afada.ui.customer.CustomerScreen
 import com.storemanager.afada.ui.dashboard.DashboardScreen
 import com.storemanager.afada.ui.inventory.InventoryScreen
 import com.storemanager.afada.ui.pos.PosScreen
+import com.storemanager.afada.ui.report.BusinessReportScreen
+import com.storemanager.afada.ui.report.CashbookScreen
 import com.storemanager.afada.ui.report.OrderHistoryScreen
 import com.storemanager.afada.ui.report.ReportAndSheetScreen
 
@@ -101,6 +103,19 @@ fun AfadaMainStoreHost(viewModel: StoreViewModel) {
         }
         composable("history") {
             OrderHistoryScreen(
+                viewModel = viewModel,
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("business_report") {
+            BusinessReportScreen(
+                viewModel = viewModel,
+                onOpenCashbook = { navigateToRoute("cashbook") },
+                onBack = { navController.popBackStack() }
+            )
+        }
+        composable("cashbook") {
+            CashbookScreen(
                 viewModel = viewModel,
                 onBack = { navController.popBackStack() }
             )

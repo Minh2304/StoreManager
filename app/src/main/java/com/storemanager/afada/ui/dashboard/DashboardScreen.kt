@@ -12,12 +12,14 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.storemanager.afada.ui.StoreViewModel
+import com.storemanager.afada.ui.report.startOfTodayMillis
 import com.storemanager.afada.ui.theme.AfadaWarningAmber
 
 /**
@@ -38,11 +40,24 @@ fun DashboardScreen(
     val products by viewModel.productsWithUnits.collectAsState()
     val customers by viewModel.customers.collectAsState()
     val orders by viewModel.ordersWithItems.collectAsState()
+    val cashflow by viewModel.cashflowTransactions.collectAsState()
     val syncState by viewModel.syncState.collectAsState()
     val notifications by viewModel.notifications.collectAsState()
 
     val debtCustomerCount = customers.count { it.totalDebt > 0 }
     val lowStockProducts = products.filter { it.product.stockBaseQty <= it.product.minStockAlert }
+
+    val todayStartMs = remember(orders, cashflow) { startOfTodayMillis() }
+    val todayOrders = remember(orders, todayStartMs) {
+        orders.filter { it.order.orderDate >= todayStartMs }
+    }
+    val todayRevenue = todayOrders.sumOf { it.order.finalAmount }
+    val todayCashNet = remember(cashflow, todayStartMs) {
+        val todayList = cashflow.filter { it.date >= todayStartMs }
+        val cashIn = todayList.filter { it.type == "THU" }.sumOf { it.amount }
+        val cashOut = todayList.filter { it.type == "CHI" }.sumOf { it.amount }
+        cashIn - cashOut
+    }
 
     LazyColumn(
         modifier = Modifier
@@ -78,7 +93,19 @@ fun DashboardScreen(
 
         item { Spacer(modifier = Modifier.height(14.dp)) }
 
-        // 2. Quản lý Kho hàng
+        // 2. Thẻ tóm tắt Doanh thu & Thu - Chi hôm nay (chạm để mở Báo cáo)
+        item {
+            TodayBusinessSummaryCard(
+                todayRevenue = todayRevenue,
+                todayOrderCount = todayOrders.size,
+                todayCashNet = todayCashNet,
+                onClick = { onNavigate("business_report") }
+            )
+        }
+
+        item { Spacer(modifier = Modifier.height(12.dp)) }
+
+        // 3. Lưới chức năng nhanh: Kho hàng, Báo cáo, Thu - Chi, Nhập hàng
         item {
             AfadaQuickMenuGridCard(
                 productCount = products.size,

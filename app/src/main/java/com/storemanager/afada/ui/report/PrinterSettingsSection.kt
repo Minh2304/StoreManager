@@ -347,7 +347,7 @@ fun PrinterSettingsSection(viewModel: StoreViewModel) {
         // 2. XEM TRƯỚC BẢN IN TRỰC TIẾP (LIVE RECEIPT PREVIEW)
         item {
             LiveReceiptPreviewCard(
-                storeName = authState.currentDbName.ifBlank { "ĐẠI LÝ ĐỒ UỐNG AFADA" },
+                storeName = authState.currentDbName.ifBlank { "ĐẠI LÝ ĐỒ UỐNG" },
                 printerState = printerState
             )
         }
